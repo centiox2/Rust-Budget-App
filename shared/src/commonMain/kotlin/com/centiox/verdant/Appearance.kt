@@ -148,10 +148,10 @@ fun LiquidBackground(hex: String, moving: Boolean, modifier: Modifier = Modifier
 @Composable
 fun AppearancePanel(data: BudgetData, busy: Boolean, onChange: (String, Boolean) -> Unit) {
     var custom by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Accent color", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text("Used for buttons, charts and the animated balance card.", fontSize = 12.sp, color = Muted)
-        Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp))) {
+        Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(16.dp))) {
             LiquidBackground(
                 data.backgroundColor,
                 data.animateBackground,
@@ -162,7 +162,7 @@ fun AppearancePanel(data: BudgetData, busy: Boolean, onChange: (String, Boolean)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            maxItemsInEachRow = 2,
+            maxItemsInEachRow = 3,
         ) {
             backgroundPresets.forEach { (name, hex) ->
                 FilterChip(

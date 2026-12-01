@@ -51,26 +51,33 @@ class ReleaseFlowTest {
         error("Navigation did not reach $destination")
     }
 
-    private fun scrollClick(selector: BySelector) {
-        repeat(7) {
+    /** Finds [selector], scrolling until it sits clear of the bottom navigation bar. */
+    private fun scrollFind(selector: BySelector): UiObject2 {
+        repeat(8) {
             // A page transition may not emit accessibility events on older Android versions.
             // Wait for its content before moving the scroll position past a visible target.
             val found = device.wait(Until.findObject(selector), 1_500)
-            if (found != null && found.visibleBounds.height() > 10) {
-                found.click()
-                device.waitForIdle()
-                return
-            }
+            if (
+                found != null &&
+                    found.visibleBounds.height() > 10 &&
+                    found.visibleBounds.bottom < device.displayHeight * 4 / 5
+            )
+                return found
             device.swipe(
                 device.displayWidth / 2,
                 device.displayHeight * 3 / 4,
                 device.displayWidth / 2,
-                device.displayHeight / 3,
+                device.displayHeight / 2,
                 30,
             )
             device.waitForIdle()
         }
         error("Could not scroll to $selector")
+    }
+
+    private fun scrollClick(selector: BySelector) {
+        scrollFind(selector).click()
+        device.waitForIdle()
     }
 
     private fun launch() {
@@ -159,15 +166,15 @@ class ReleaseFlowTest {
         navigate(By.desc("More"), By.res("settings-profile"))
         scrollClick(By.text("Appearance"))
         scrollClick(By.desc("Ocean background"))
-        node(By.text("#268CBA"))
+        scrollFind(By.text("#268CBA"))
         scrollClick(By.res("background-motion"))
         assertTrue(device.wait(Until.hasObject(By.res("background-motion").checked(false)), 15_000))
         device.executeShellCommand("am force-stop $app")
         launch()
         navigate(By.desc("More"), By.res("settings-profile"))
         scrollClick(By.text("Appearance"))
-        node(By.text("#268CBA"))
-        assertTrue(device.wait(Until.hasObject(By.res("background-motion").checked(false)), 15_000))
+        scrollFind(By.text("#268CBA"))
+        scrollFind(By.res("background-motion").checked(false))
         screenshot("android-release-appearance.png")
     }
 }
