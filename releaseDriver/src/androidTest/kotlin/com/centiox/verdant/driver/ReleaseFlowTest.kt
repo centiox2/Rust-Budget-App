@@ -52,7 +52,7 @@ class ReleaseFlowTest {
     }
 
     /** Finds [selector], scrolling until it sits clear of the bottom navigation bar. */
-    private fun scrollFind(selector: BySelector): UiObject2 {
+    private fun scrollFind(selector: BySelector, clearOfNavigation: Boolean = true): UiObject2 {
         repeat(8) {
             // A page transition may not emit accessibility events on older Android versions.
             // Wait for its content before moving the scroll position past a visible target.
@@ -60,7 +60,7 @@ class ReleaseFlowTest {
             if (
                 found != null &&
                     found.visibleBounds.height() > 10 &&
-                    found.visibleBounds.bottom < device.displayHeight * 4 / 5
+                    (!clearOfNavigation || found.visibleBounds.bottom < device.displayHeight * 4 / 5)
             )
                 return found
             device.swipe(
@@ -75,8 +75,8 @@ class ReleaseFlowTest {
         error("Could not scroll to $selector")
     }
 
-    private fun scrollClick(selector: BySelector) {
-        scrollFind(selector).click()
+    private fun scrollClick(selector: BySelector, clearOfNavigation: Boolean = true) {
+        scrollFind(selector, clearOfNavigation).click()
         device.waitForIdle()
     }
 
@@ -119,7 +119,7 @@ class ReleaseFlowTest {
         hideKeyboard()
         scrollClick(By.desc("Currency USD"))
         click(By.text("Explore with sample data"))
-        scrollClick(By.text("Let’s get started"))
+        scrollClick(By.text("Let’s get started"), clearOfNavigation = false)
         val balance = amount(node(By.res("total-balance")).text)
         screenshot("android-release-home.png")
         click(By.desc("Add transaction"))
@@ -128,7 +128,7 @@ class ReleaseFlowTest {
         fields[0].text = "49.99"
         fields[1].text = "Release verification purchase"
         hideKeyboard()
-        scrollClick(By.text("Add transaction"))
+        scrollClick(By.text("Add transaction"), clearOfNavigation = false)
         assertTrue(device.wait(Until.gone(By.text("New transaction")), 20_000))
         assertEquals(
             balance.subtract(BigDecimal("49.99")),
@@ -156,7 +156,7 @@ class ReleaseFlowTest {
             By.text("Edit transaction"),
         )
         hideKeyboard()
-        scrollClick(By.text("Delete"))
+        scrollClick(By.text("Delete"), clearOfNavigation = false)
         node(By.text("Delete this transaction?"))
         device.findObjects(By.text("Delete")).last().click()
         device.waitForIdle()
