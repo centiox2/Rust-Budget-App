@@ -36,8 +36,14 @@ data class TransactionFee(
 
 data class FeeBand(val minimum: Long, val maximum: Long, val send: Long, val agent: Long?)
 
-// Minor units are used throughout. Bounds are inclusive; fractional shillings require an actual
-// fee.
+/**
+ * One editable row of a fee schedule. Bounds and fee are whole shillings; bounds are inclusive.
+ * The user can change these when Safaricom updates its tariff.
+ */
+@Serializable
+data class TariffBand(val kind: String, val minimum: Long, val maximum: Long, val fee: Long)
+
+// Safaricom consumer tariff, verified against several published 2026 tables.
 val mpesaBands =
     listOf(
         FeeBand(1, 49, 0, null),
@@ -58,88 +64,98 @@ val mpesaBands =
     )
 private val paybillMax =
     listOf(
-        49L,
-        100,
-        500,
-        1000,
-        1500,
-        2500,
-        3500,
-        5000,
-        7500,
-        10000,
-        15000,
-        20000,
-        25000,
-        30000,
-        35000,
-        40000,
-        45000,
-        50000,
-        70000,
-        250000,
+        49L, 100, 500, 1000, 1500, 2500, 3500, 5000, 7500, 10000, 15000, 20000, 25000, 30000,
+        35000, 40000, 45000, 50000, 70000, 250000,
     )
 private val paybillFull =
     listOf(0L, 0, 5, 10, 15, 20, 25, 34, 42, 48, 57, 62, 67, 72, 83, 99, 103, 108, 108, 108)
 private val paybillShared =
     listOf(0L, 0, 5, 10, 10, 13, 16, 16, 17, 18, 18, 19, 20, 20, 21, 23, 23, 24, 24, 24)
 
-fun quoteMpesaFee(kind: String, principal: Long): TransactionFee? {
-    if (principal % 100 != 0L || principal !in 100..25_000_000) return null
-    val shillings = principal / 100
-    val band = mpesaBands.firstOrNull { shillings in it.minimum..it.maximum } ?: return null
-    var minimum = band.minimum
-    var maximum = band.maximum
-    val charge =
-        when (kind) {
-            "Send to M-Pesa",
-            "Send to other network" -> band.send
-            "Agent withdrawal" -> band.agent ?: return null
-            "ATM withdrawal" ->
-                when (shillings) {
-                    in 200..2500 -> {
-                        minimum = 200
-                        maximum = 2500
-                        35L
-                    }
-                    in 2501..5000 -> {
-                        minimum = 2501
-                        maximum = 5000
-                        69L
-                    }
-                    in 5001..10000 -> {
-                        minimum = 5001
-                        maximum = 10000
-                        115L
-                    }
-                    in 10001..35000 -> {
-                        minimum = 10001
-                        maximum = 35000
-                        203L
-                    }
-                    else -> return null
-                }
-            "Buy Goods till",
-            "Receive money",
-            "Paybill · business pays" -> 0L
-            "Paybill · I pay",
-            "Paybill · shared" -> {
-                val index = paybillMax.indexOfFirst { shillings <= it }
-                minimum = if (index == 0) 1 else paybillMax[index - 1] + 1
-                maximum = paybillMax[index]
-                if (kind == "Paybill · shared") paybillShared[index] else paybillFull[index]
-            }
-            else -> return null // Do not silently reuse expired Pochi promotions or guess fuel/bank
-        // charges.
-        }
+/** Fee types whose bands can be edited. Other kinds always need an actual fee. */
+val tariffKinds =
+    listOf(
+        "Send to M-Pesa",
+        "Send to other network",
+        "Pochi la Biashara",
+        "Agent withdrawal",
+        "ATM withdrawal",
+        "Paybill · I pay",
+        "Paybill · shared",
+        "Buy Goods till",
+    )
+
+val defaultTariff: List<TariffBand> = buildList {
+    listOf("Send to M-Pesa", "Send to other network", "Pochi la Biashara").forEach { kind ->
+        mpesaBands.forEach { add(TariffBand(kind, it.minimum, it.maximum, it.send)) }
+    }
+    mpesaBands.filter { it.agent != null }.forEach {
+        add(TariffBand("Agent withdrawal", it.minimum, it.maximum, it.agent!!))
+    }
+    listOf(Triple(200L, 2500L, 35L), Triple(2501L, 5000L, 69L), Triple(5001L, 10000L, 115L), Triple(10001L, 35000L, 203L))
+        .forEach { (lo, hi, fee) -> add(TariffBand("ATM withdrawal", lo, hi, fee)) }
+    paybillMax.forEachIndexed { i, hi ->
+        val lo = if (i == 0) 1 else paybillMax[i - 1] + 1
+        add(TariffBand("Paybill · I pay", lo, hi, paybillFull[i]))
+        add(TariffBand("Paybill · shared", lo, hi, paybillShared[i]))
+    }
+    add(TariffBand("Buy Goods till", 1, 250000, 0))
+}
+
+/** The schedule in use: the user's edited kinds replace the defaults for those kinds. */
+fun BudgetData.effectiveTariff(): List<TariffBand> {
+    if (customTariff.isEmpty()) return defaultTariff
+    val edited = customTariff.map { it.kind }.toSet()
+    return defaultTariff.filterNot { it.kind in edited } + customTariff
+}
+
+fun quoteMpesaFee(
+    kind: String,
+    principal: Long,
+    tariff: List<TariffBand> = defaultTariff,
+    edited: Boolean = false,
+): TransactionFee? {
+    if (principal !in 1..25_000_000) return null
+    when (kind) {
+        "Receive money",
+        "Paybill · business pays" -> return TransactionFee(0, kind, false, if (edited) CUSTOM_TARIFF else MPESA_TARIFF_REFERENCE, principal, principal)
+    }
+    val band =
+        tariff
+            .filter { it.kind == kind }
+            .firstOrNull { principal >= it.minimum * 100 && principal <= it.maximum * 100 + 99 }
+            ?: return null
     return TransactionFee(
-        charge * 100,
+        band.fee * 100,
         kind,
         false,
-        MPESA_TARIFF_REFERENCE,
-        minimum * 100,
-        maximum * 100,
+        if (edited) CUSTOM_TARIFF else MPESA_TARIFF_REFERENCE,
+        band.minimum * 100,
+        band.maximum * 100,
     )
+}
+
+const val CUSTOM_TARIFF = "Your edited fee rates"
+
+/** Quote using the ledger's own (possibly edited) schedule. */
+fun BudgetData.quoteFee(kind: String, principal: Long): TransactionFee? =
+    quoteMpesaFee(kind, principal, effectiveTariff(), customTariff.any { it.kind == kind })
+
+fun validateTariff(bands: List<TariffBand>) {
+    require(bands.size <= 600) { "Too many fee bands." }
+    bands.forEach {
+        require(it.kind in tariffKinds) { "Unknown fee type ${it.kind}." }
+        require(it.minimum in 0..250_000 && it.maximum in it.minimum..1_000_000) {
+            "Each band needs a minimum no larger than its maximum."
+        }
+        require(it.fee in 0..100_000) { "Fees must be between 0 and 100,000." }
+    }
+    bands.groupBy { it.kind }.forEach { (kind, rows) ->
+        val sorted = rows.sortedBy { it.minimum }
+        sorted.zipWithNext().forEach { (a, b) ->
+            require(b.minimum > a.maximum) { "$kind bands overlap at KES ${b.minimum}." }
+        }
+    }
 }
 
 fun manualFee(amount: Long, kind: String, principal: Long, confirmed: Boolean): TransactionFee {

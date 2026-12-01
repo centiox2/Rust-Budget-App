@@ -302,8 +302,10 @@ class FeatureModelTest {
         assertEquals(2900, quoteMpesaFee("Agent withdrawal", 100000)!!.amount)
         assertEquals(30900, quoteMpesaFee("Agent withdrawal", 25_000_000)!!.amount)
         assertNull(quoteMpesaFee("Agent withdrawal", 4900))
-        assertNull(quoteMpesaFee("Send to M-Pesa", 10050))
-        assertNull(quoteMpesaFee("Pochi la Biashara", 100000))
+        // Cents fall inside the shilling band they belong to.
+        assertEquals(0, quoteMpesaFee("Send to M-Pesa", 10050)!!.amount)
+        // Customers pay standard send-money rates to Pochi la Biashara.
+        assertEquals(1300, quoteMpesaFee("Pochi la Biashara", 100000)!!.amount)
         assertNull(quoteMpesaFee("Buy Goods fuel station", 100000))
         assertEquals(0, quoteMpesaFee("Buy Goods till", 100000)!!.amount)
         assertEquals(1300, quoteMpesaFee("Paybill · shared", 200000)!!.amount)

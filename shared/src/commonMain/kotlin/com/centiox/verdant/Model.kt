@@ -30,7 +30,7 @@ val categories =
         "Other",
         "Transaction fees",
     )
-val currencies = listOf("USD", "KES", "EUR", "GBP", "INR")
+val currencies = listOf("KES", "USD", "EUR", "GBP", "INR", "UGX", "TZS", "NGN", "ZAR", "CAD", "AUD")
 const val MAX_AMOUNT = 100_000_000_000L
 const val DEFAULT_BACKGROUND = "#67A642"
 const val MIN_MONTH = "0001-01"
@@ -102,6 +102,14 @@ data class BudgetData(
     val entryDraft: EntryDraft? = null,
     val mpesaFeesDefault: Boolean = true,
     val lastMpesaFeeKind: String = "Send to M-Pesa",
+    /** Fee bands the user edited; kinds not listed here use [defaultTariff]. */
+    val customTariff: List<TariffBand> = emptyList(),
+    /** Record M-Pesa confirmation SMS messages automatically (Android). */
+    val smsImport: Boolean = false,
+    /** Messages dated before this day are ignored by the SMS importer. */
+    val smsSince: String? = null,
+    /** Payee name → category learned from the user's corrections. */
+    val payeeCategories: Map<String, String> = emptyMap(),
 )
 
 data class Totals(
@@ -136,18 +144,25 @@ fun parseAmount(text: String): Long {
 
 fun amountInput(value: Long): String = "${value / 100}.${(value % 100).toString().padStart(2, '0')}"
 
+fun currencySymbol(currency: String): String =
+    when (currency) {
+        "USD" -> "$"
+        "EUR" -> "€"
+        "GBP" -> "£"
+        "INR" -> "₹"
+        "NGN" -> "₦"
+        "ZAR" -> "R "
+        "CAD" -> "CA$"
+        "AUD" -> "A$"
+        "UGX" -> "USh "
+        "TZS" -> "TSh "
+        else -> "KES "
+    }
+
 fun money(value: Long, currency: String): String {
     val absolute = if (value < 0) -value else value
     val whole = (absolute / 100).toString().reversed().chunked(3).joinToString(",").reversed()
-    val symbol =
-        when (currency) {
-            "USD" -> "$"
-            "EUR" -> "€"
-            "GBP" -> "£"
-            "INR" -> "₹"
-            else -> "KES "
-        }
-    return "${if (value < 0) "−" else ""}$symbol$whole.${(absolute % 100).toString().padStart(2, '0')}"
+    return "${if (value < 0) "−" else ""}${currencySymbol(currency)}$whole.${(absolute % 100).toString().padStart(2, '0')}"
 }
 
 fun validate(data: BudgetData): BudgetData {
@@ -328,6 +343,13 @@ class BudgetRepository(private val storage: BudgetStorage) {
             withContext(Dispatchers.Default) { encodeBackup(mutableData.value) }
         }
 
+    /** The current ledger, loading it first if needed. */
+    suspend fun current(): BudgetData =
+        mutex.withLock {
+            if (!initialized) readCurrent()
+            mutableData.value
+        }
+
     suspend fun update(transform: (BudgetData) -> BudgetData) =
         mutex.withLock {
             if (!initialized) readCurrent()
@@ -352,41 +374,66 @@ class BudgetRepository(private val storage: BudgetStorage) {
 }
 
 fun sampleData(name: String, currency: String): BudgetData {
+    val now = today()
     val month = currentMonth()
-    fun entry(type: String, title: String, amount: Long, category: String, day: Int) =
+    val previous = shiftMonth(month, -1)
+    val scale = if (currency in listOf("KES", "UGX", "TZS", "NGN", "INR")) 100L else 1L
+    var counter = 0
+    fun entry(type: String, title: String, amount: Long, category: String, daysAgo: Int, account: String = "main", fee: Long = 0) =
         Entry(
+            id = "sample-${counter++}",
             title = title,
-            amount = amount,
+            amount = amount * scale,
             type = type,
             category = category,
-            date = "$month-${minOf(day, today().day).toString().padStart(2, '0')}",
+            date = now.minus(daysAgo, DateTimeUnit.DAY).toString(),
+            accountId = account,
+            cleared = daysAgo > 2,
+            fee =
+                if (currency == "KES" && fee > 0)
+                    TransactionFee(fee * 100, "Send to M-Pesa", true, "M-Pesa SMS", amount * scale, amount * scale, "Sample")
+                else null,
+        )
+    val limits =
+        mapOf("Groceries" to 50000L, "Dining" to 20000L, "Transport" to 18000L, "Shopping" to 30000L, "Utilities" to 25000L)
+            .mapValues { it.value * scale }
+    val rows =
+        listOf(
+            entry("income", "Monthly salary", 4200_00, "Other", now.day - 1),
+            entry("expense", "Fresh market", 68_40, "Groceries", 0, "mpesa", 7),
+            entry("expense", "Coffee & company", 12_50, "Dining", 1, "mpesa"),
+            entry("expense", "City commute", 24_00, "Transport", 2, "mpesa", 7),
+            entry("expense", "Weekly groceries", 82_35, "Groceries", 4),
+            entry("expense", "Internet bill", 59_99, "Utilities", 6, "mpesa", 13),
+            entry("expense", "A little something", 89_00, "Shopping", 8),
+            entry("income", "Freelance project", 650_00, "Other", 10, "mpesa"),
+            entry("expense", "Dinner with friends", 46_50, "Dining", 12, "mpesa"),
+            entry("expense", "Pharmacy", 18_20, "Health", 15, "mpesa", 7),
+            entry("expense", "Cinema night", 22_00, "Entertainment", 19),
+            entry("expense", "Fuel", 55_00, "Transport", 23),
+            entry("expense", "Supermarket run", 120_45, "Groceries", 27, "mpesa", 23),
+            entry("expense", "Electricity tokens", 40_00, "Utilities", 31, "mpesa", 7),
+            entry("income", "Monthly salary", 4200_00, "Other", now.day + 30),
+            entry("expense", "New shoes", 140_00, "Shopping", 36),
+            entry("expense", "Brunch", 31_60, "Dining", 40),
         )
     return BudgetData(
         name = name,
         currency = currency,
         onboarded = true,
-        budgets =
-            mapOf(
-                month to
-                    mapOf(
-                        "Groceries" to 50000,
-                        "Dining" to 20000,
-                        "Transport" to 18000,
-                        "Shopping" to 30000,
-                        "Utilities" to 25000,
-                    )
-            ),
-        transactions =
+        accounts =
             listOf(
-                entry("income", "Monthly salary", 420000, "Other", 1),
-                entry("expense", "Fresh market", 6840, "Groceries", 3),
-                entry("expense", "Coffee & company", 1250, "Dining", 5),
-                entry("expense", "City commute", 2400, "Transport", 7),
-                entry("expense", "Weekly groceries", 8235, "Groceries", 9),
-                entry("expense", "Internet bill", 5999, "Utilities", 12),
-                entry("expense", "A little something", 8900, "Shopping", 15),
-                entry("income", "Freelance project", 65000, "Other", 17),
-                entry("expense", "Dinner with friends", 4650, "Dining", 20),
+                Account("main", if (currency == "KES") "Bank" else "Main account", 1200_00 * scale, kind = if (currency == "KES") "Bank" else "General"),
+                Account("mpesa", if (currency == "KES") "M-Pesa" else "Wallet", 150_00 * scale, kind = if (currency == "KES") "M-Pesa" else "Cash"),
             ),
+        budgets = mapOf(month to limits, previous to limits),
+        recurring =
+            listOf(
+                Recurring(title = "Rent", amount = 950_00 * scale, category = "Utilities", nextDate = now.plus(4, DateTimeUnit.DAY).toString()),
+                Recurring(title = "Streaming", amount = 12_99 * scale, category = "Entertainment", nextDate = now.plus(9, DateTimeUnit.DAY).toString()),
+            ),
+        goals = listOf(SavingsGoal(name = "Emergency fund", target = 3000_00 * scale, contributions = listOf(Contribution(amount = 1150_00 * scale, date = now.toString())))),
+        transactions = rows,
+        lastAccountId = "main",
     )
 }

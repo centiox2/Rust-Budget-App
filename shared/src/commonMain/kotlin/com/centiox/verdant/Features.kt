@@ -289,6 +289,14 @@ fun validateFeatures(d: BudgetData) {
         }
     }
     require(d.lastBackupDate == null || validDate(d.lastBackupDate)) { "Invalid backup date." }
+    validateTariff(d.customTariff)
+    require(d.smsSince == null || validDate(d.smsSince)) { "Invalid SMS import date." }
+    require(
+        d.payeeCategories.size <= 2000 &&
+            d.payeeCategories.all { (k, v) -> k.length <= 100 && v in d.allCategories() }
+    ) {
+        "Invalid learned payee categories."
+    }
 }
 
 fun BudgetData.renameCategory(old: String, new: String): BudgetData {
@@ -333,6 +341,7 @@ fun BudgetData.renameCategory(old: String, new: String): BudgetData {
             },
         lastExpenseCategory = if (lastExpenseCategory == old) name else lastExpenseCategory,
         lastIncomeCategory = if (lastIncomeCategory == old) name else lastIncomeCategory,
+        payeeCategories = payeeCategories.mapValues { if (it.value == old) name else it.value },
     )
 }
 

@@ -1,22 +1,34 @@
 package com.centiox.verdant
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Material-style emphasized easing used across the app for a calm, premium feel. */
+val Emphasized = CubicBezierEasing(.2f, 0f, 0f, 1f)
 
 @Composable
 fun App(
@@ -38,7 +50,7 @@ fun App(
         val reduced = data.reducedMotion
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
-        val scope = rememberCoroutineScope { kotlinx.coroutines.Dispatchers.Main.immediate }
+        val scope = rememberCoroutineScope { Dispatchers.Main.immediate }
         val snackbar = remember { SnackbarHostState() }
         var ready by remember { mutableStateOf(false) }
         var loadError by remember { mutableStateOf<String?>(null) }
@@ -54,6 +66,7 @@ fun App(
         var pendingBackup by remember { mutableStateOf<String?>(null) }
         var backupCount by remember { mutableStateOf(0) }
         var workspace by rememberSaveable { mutableStateOf<String?>(null) }
+        var hubEditor by rememberSaveable { mutableStateOf<String?>(null) }
         var seed by remember { mutableStateOf<Entry?>(null) }
         var pendingNewType by rememberSaveable { mutableStateOf<String?>(null) }
         var budgetKey by rememberSaveable { mutableStateOf(currentMonth()) }
@@ -117,6 +130,19 @@ fun App(
                     snackbar.showSnackbar(result, if (undo != null) "Undo" else null, undo)
             }
         }
+        fun notify(message: String) {
+            scope.launch { snackbar.showSnackbar(message) }
+        }
+        fun openHub(key: String) {
+            when (key) {
+                "Profile",
+                "Period",
+                "Preferences" -> hubEditor = key
+                "Reset" -> confirm = "reset"
+                "Widget" -> platform.pinWidget?.invoke()
+                else -> workspace = key
+            }
+        }
         backHandler(
             workspace != null ||
                 (ready && !data.onboarded && !welcome) ||
@@ -158,8 +184,6 @@ fun App(
                     onExternalBackupConsumed()
                     scope.launch { snackbar.showSnackbar(e.message ?: "Choose a valid backup.") }
                 }
-                // Keep the platform payload until confirmation/cancellation so activity
-                // recreation can rebuild the preview without putting a ledger in saved state.
             }
         }
         fun importBackup(kind: String = "backup") {
@@ -189,6 +213,10 @@ fun App(
                 onRequestedToolsConsumed()
             }
         }
+        // Catch up on M-Pesa messages that arrived while the app was closed.
+        LaunchedEffect(ready, data.onboarded, data.smsImport) {
+            if (ready && data.onboarded && data.smsImport) runCatching { platform.scanMpesaInbox?.invoke() }
+        }
         fun exportBackup() {
             scope.launch {
                 try {
@@ -211,56 +239,31 @@ fun App(
                     "The saved ledger could not be opened. It has not been overwritten. Restore a backup, or start a new ledger."
             }
         }
-        Box(
-            rootModifier.fillMaxSize().background(Color.Black),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            if (ready && data.onboarded) Box(Modifier.matchParentSize().background(HomeBackground))
-            else
-                LiquidBackground(
-                    data.backgroundColor,
-                    data.animateBackground,
-                    Modifier.matchParentSize(),
-                )
+        Box(rootModifier.fillMaxSize().background(if (ready && !data.onboarded && welcome) Color.Black else Canvas), contentAlignment = Alignment.TopCenter) {
+            if (ready && !data.onboarded && !welcome)
+                LiquidBackground(data.backgroundColor, data.animateBackground, Modifier.matchParentSize().graphicsLayer { alpha = .55f })
             Column(
-                Modifier.widthIn(max = 620.dp)
+                Modifier.widthIn(max = 640.dp)
                     .then(if (workspace != null) Modifier.clearAndSetSemantics {} else Modifier)
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
                 when {
                     loadError != null ->
-                        Column(
-                            Modifier.fillMaxSize().padding(28.dp),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                Icons.Outlined.AccountBalanceWallet,
-                                null,
-                                tint = Lime,
-                                modifier = Modifier.size(40.dp),
-                            )
+                        Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
+                            IconBadge(Icons.Outlined.AccountBalanceWallet, Lime, 56.dp, 26.dp)
                             Spacer(Modifier.height(22.dp))
                             Text("Let’s recover your ledger.", fontSize = 24.sp)
-                            Spacer(Modifier.height(15.dp))
-                            Text(loadError!!, fontSize = 13.sp, color = Muted)
+                            Spacer(Modifier.height(12.dp))
+                            Text(loadError!!, fontSize = 14.sp, color = Muted, lineHeight = 21.sp)
                             Spacer(Modifier.height(22.dp))
                             PrimaryButton("Restore a backup", { importBackup() })
-                            TextButton({ confirm = "reset" }, Modifier.fillMaxWidth()) {
-                                Text("Start a new ledger")
-                            }
+                            TextButton({ confirm = "reset" }, Modifier.fillMaxWidth()) { Text("Start a new ledger") }
                         }
                     !ready ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(18.dp),
-                            ) {
-                                CircularProgressIndicator(
-                                    color = Lime,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(28.dp),
-                                )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                CircularProgressIndicator(color = Lime, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                                 Text("Finding your balance…", fontSize = 12.sp, color = Muted)
                             }
                         }
@@ -268,26 +271,18 @@ fun App(
                         AnimatedContent(
                             welcome,
                             transitionSpec = {
-                                fadeIn(tween(if (reduced) 0 else 220)) togetherWith
-                                    fadeOut(tween(if (reduced) 0 else 140))
+                                (fadeIn(tween(if (reduced) 0 else 320, 80, Emphasized)) +
+                                    slideInHorizontally(tween(if (reduced) 0 else 420, easing = Emphasized)) { it / 6 }) togetherWith
+                                    fadeOut(tween(if (reduced) 0 else 160))
                             },
                         ) { showWelcome ->
-                            if (showWelcome)
-                                WelcomeScreen(
-                                    onStart = { welcome = false },
-                                    onRestore = { importBackup() },
-                                )
+                            if (showWelcome) WelcomeScreen(onStart = { welcome = false }, onRestore = { importBackup() })
                             else
                                 SetupScreen(busy) { name, currency, sample ->
                                     action("Your space is ready.") {
                                         repository.update {
                                             if (sample) sampleData(name, currency)
-                                            else
-                                                BudgetData(
-                                                    name = name,
-                                                    currency = currency,
-                                                    onboarded = true,
-                                                )
+                                            else BudgetData(name = name, currency = currency, onboarded = true)
                                         }
                                     }
                                 }
@@ -297,234 +292,156 @@ fun App(
                             AnimatedContent(
                                 page,
                                 transitionSpec = {
-                                    val direction =
-                                        if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                    // Clear outgoing text before revealing the new page.
-                                    // Overlapping
-                                    // translucent text makes an otherwise subtle transition look
-                                    // muddy.
-                                    (fadeIn(
-                                        tween(
-                                            if (reduced) 0 else 180,
-                                            delayMillis = if (reduced) 0 else 90,
-                                        )
-                                    ) +
-                                        slideInHorizontally(
-                                            tween(
-                                                if (reduced) 0 else 240,
-                                                delayMillis = if (reduced) 0 else 70,
-                                            )
-                                        ) {
-                                            direction * 16
-                                        }) togetherWith
-                                        (fadeOut(tween(if (reduced) 0 else 90)) +
-                                            slideOutHorizontally(tween(if (reduced) 0 else 140)) {
-                                                -direction * 10
-                                            })
+                                    val enter =
+                                        fadeIn(tween(if (reduced) 0 else 260, delayMillis = if (reduced) 0 else 60, easing = Emphasized)) +
+                                            scaleIn(tween(if (reduced) 0 else 360, easing = Emphasized), initialScale = .985f) +
+                                            slideInVertically(tween(if (reduced) 0 else 360, easing = Emphasized)) { it / 60 }
+                                    val exit = fadeOut(tween(if (reduced) 0 else 100))
+                                    enter togetherWith exit
                                 },
                                 label = "page",
                             ) { selected ->
                                 pageStates.SaveableStateProvider(selected.name) {
-                                    Column(Modifier.fillMaxSize()) {
-                                        if (selected != Page.Home) {
-                                            PageHeader(selected, data, month, ::go, { month = it })
-                                        }
-                                        Box(Modifier.weight(1f)) {
-                                            when (selected) {
-                                                Page.Home ->
-                                                    HomeScreen(
-                                                        data,
-                                                        currentMonth(),
-                                                        { destination ->
-                                                            if (
-                                                                destination == Page.Transactions ||
-                                                                    destination == Page.Budgets
+                                    Box(Modifier.fillMaxSize()) {
+                                        when (selected) {
+                                            Page.Home ->
+                                                HomeScreen(
+                                                    data,
+                                                    currentMonth(),
+                                                    { destination ->
+                                                        if (destination == Page.Transactions || destination == Page.Budgets) month = currentMonth()
+                                                        if (destination == Page.Transactions) showTransactions() else go(destination)
+                                                    },
+                                                    ::add,
+                                                    {
+                                                        month = currentMonth()
+                                                        budgetKey = data.period(today()).key
+                                                        sheet = "budget"
+                                                    },
+                                                    ::edit,
+                                                    { workspace = "Alerts" },
+                                                    { scope.launch { repository.update { it.copy(hideBalances = !it.hideBalances) } } },
+                                                    ::openHub,
+                                                    { id ->
+                                                        action("Payment recorded.") { repository.update { it.payScheduled(id) } }
+                                                    },
+                                                )
+                                            Page.Transactions ->
+                                                TransactionsScreen(
+                                                    data,
+                                                    month,
+                                                    { add("expense") },
+                                                    ::edit,
+                                                    query,
+                                                    transactionFilter,
+                                                    transactionCategory,
+                                                    { query = it },
+                                                    { transactionFilter = it },
+                                                    { transactionCategory = it },
+                                                    { ids, category ->
+                                                        repository.update { d ->
+                                                            d.copy(
+                                                                transactions =
+                                                                    d.transactions.map {
+                                                                        if (it.id in ids && it.type != "transfer") it.copy(category = category, splits = emptyList())
+                                                                        else it
+                                                                    }
                                                             )
-                                                                month = currentMonth()
-                                                            if (destination == Page.Transactions)
-                                                                showTransactions()
-                                                            else go(destination)
-                                                        },
-                                                        ::add,
-                                                        {
-                                                            month = currentMonth()
-                                                            budgetKey =
-                                                                data
-                                                                    .period(
-                                                                        kotlinx.datetime.LocalDate
-                                                                            .parse(
-                                                                                today().toString()
-                                                                            )
-                                                                    )
-                                                                    .key
-                                                            sheet = "budget"
-                                                        },
-                                                        ::edit,
-                                                        { workspace = "Alerts" },
-                                                        {
-                                                            scope.launch {
-                                                                repository.update {
-                                                                    it.copy(
-                                                                        hideBalances =
-                                                                            !it.hideBalances
-                                                                    )
-                                                                }
-                                                            }
-                                                        },
-                                                    )
-                                                Page.Transactions ->
-                                                    TransactionsScreen(
-                                                        data,
-                                                        month,
-                                                        { add("expense") },
-                                                        ::edit,
-                                                        query,
-                                                        transactionFilter,
-                                                        transactionCategory,
-                                                        { query = it },
-                                                        { transactionFilter = it },
-                                                        { transactionCategory = it },
-                                                        { ids, category ->
-                                                            repository.update { d ->
-                                                                d.copy(
-                                                                    transactions =
-                                                                        d.transactions.map {
-                                                                            if (
-                                                                                it.id in ids &&
-                                                                                    it.type !=
-                                                                                        "transfer"
-                                                                            )
-                                                                                it.copy(
-                                                                                    category =
-                                                                                        category,
-                                                                                    splits =
-                                                                                        emptyList(),
-                                                                                )
-                                                                            else it
-                                                                        }
-                                                                )
-                                                            }
-                                                        },
-                                                        { ids ->
-                                                            val snapshot =
-                                                                data.transactions.filter {
-                                                                    it.id in ids
-                                                                }
-                                                            action(
-                                                                "Transactions deleted.",
-                                                                undo = {
-                                                                    scope.launch {
-                                                                        try {
-                                                                            repository.update {
-                                                                                it.restoreEntries(
-                                                                                    snapshot
-                                                                                )
-                                                                            }
-                                                                        } catch (e: Exception) {
-                                                                            snackbar.showSnackbar(
-                                                                                e.message
-                                                                                    ?: "Could not restore this batch."
-                                                                            )
-                                                                        }
+                                                        }
+                                                    },
+                                                    { ids ->
+                                                        val snapshot = data.transactions.filter { it.id in ids }
+                                                        action(
+                                                            "${ids.size} transaction${if (ids.size == 1) "" else "s"} deleted.",
+                                                            undo = {
+                                                                scope.launch {
+                                                                    try {
+                                                                        repository.update { it.restoreEntries(snapshot) }
+                                                                    } catch (e: Exception) {
+                                                                        snackbar.showSnackbar(e.message ?: "Could not restore this batch.")
                                                                     }
-                                                                },
-                                                            ) {
-                                                                repository.update {
-                                                                    it.deleteEntries(ids)
                                                                 }
-                                                            }
-                                                        },
-                                                    )
-                                                Page.Budgets ->
-                                                    BudgetsScreen(
-                                                        data,
-                                                        month,
-                                                        { key ->
-                                                            budgetKey = key
-                                                            sheet = "budget"
-                                                        },
-                                                        if (
-                                                            data.budgetCycle == "monthly" &&
-                                                                data.budgets[month]
-                                                                    .isNullOrEmpty() &&
-                                                                !data.budgets[shiftMonth(month, -1)]
-                                                                    .isNullOrEmpty()
+                                                            },
                                                         ) {
-                                                            {
-                                                                val targetMonth = month
-                                                                action("Budget limits copied.") {
-                                                                    repository.update {
-                                                                        it.withPreviousMonthLimits(
-                                                                            targetMonth
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        } else null,
-                                                    )
-                                                Page.Analytics ->
-                                                    AnalyticsScreen(
-                                                        data,
-                                                        month,
-                                                        ::edit,
-                                                        { showTransactions("expense") },
+                                                            repository.update { it.deleteEntries(ids) }
+                                                        }
+                                                    },
+                                                    { month = it },
+                                                )
+                                            Page.Budgets ->
+                                                BudgetsScreen(
+                                                    data,
+                                                    month,
+                                                    { key ->
+                                                        budgetKey = key
+                                                        sheet = "budget"
+                                                    },
+                                                    if (
+                                                        data.budgetCycle == "monthly" &&
+                                                            data.budgets[month].isNullOrEmpty() &&
+                                                            !data.budgets[shiftMonth(month, -1)].isNullOrEmpty()
+                                                    ) {
                                                         {
-                                                            if (it == FEE_CATEGORY)
-                                                                workspace = "Fees"
-                                                            else showTransactions("expense", it)
-                                                        },
-                                                        { workspace = "Fees" },
-                                                    )
-                                                Page.Settings ->
-                                                    SettingsScreen(
-                                                        data,
-                                                        busy,
-                                                        { name, currency ->
-                                                            action("Preferences saved.") {
-                                                                repository.update {
-                                                                    it.copy(
-                                                                        name = name,
-                                                                        currency = currency,
-                                                                    )
-                                                                }
+                                                            val targetMonth = month
+                                                            action("Budget limits copied.") {
+                                                                repository.update { it.withPreviousMonthLimits(targetMonth) }
                                                             }
-                                                        },
-                                                        ::exportBackup,
-                                                        { importBackup() },
-                                                        { confirm = "reset" },
-                                                        { hex, moving ->
-                                                            action("") {
-                                                                repository.update {
-                                                                    it.copy(
-                                                                        backgroundColor = hex,
-                                                                        animateBackground = moving,
-                                                                    )
-                                                                }
-                                                            }
-                                                        },
-                                                        { workspace = it },
-                                                    )
-                                            }
+                                                        }
+                                                    } else null,
+                                                    { month = it },
+                                                    { showTransactions("expense", it) },
+                                                    { hubEditor = "Period" },
+                                                )
+                                            Page.Analytics ->
+                                                AnalyticsScreen(
+                                                    data,
+                                                    month,
+                                                    ::edit,
+                                                    { showTransactions("expense") },
+                                                    {
+                                                        if (it == FEE_CATEGORY) workspace = "Fees"
+                                                        else showTransactions("expense", it)
+                                                    },
+                                                    { workspace = "Fees" },
+                                                    { month = it },
+                                                )
+                                            Page.Settings -> MoreScreen(data, ::openHub, platform.pinWidget != null)
                                         }
                                     }
                                 }
                             }
+                            // Floating add button on the money pages.
+                            androidx.compose.animation.AnimatedVisibility(
+                                page == Page.Home || page == Page.Transactions,
+                                Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp),
+                                enter = scaleIn(spring(.6f, 500f)) + fadeIn(),
+                                exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                            ) {
+                                AddButton { add("expense") }
+                            }
                         }
-                        HorizontalDivider(color = Color(0xFF1B2117), thickness = .5.dp)
                         BottomNavigation(page, ::go)
                     }
                 }
             }
-            if (workspace != null && ready && data.onboarded)
+            AnimatedVisibility(
+                workspace != null && ready && data.onboarded,
+                enter =
+                    slideInHorizontally(tween(if (reduced) 0 else 380, easing = Emphasized)) { it / 4 } +
+                        fadeIn(tween(if (reduced) 0 else 260)),
+                exit =
+                    slideOutHorizontally(tween(if (reduced) 0 else 240, easing = Emphasized)) { it / 4 } +
+                        fadeOut(tween(if (reduced) 0 else 180)),
+            ) {
+                var shown by remember { mutableStateOf(workspace ?: "Data") }
+                LaunchedEffect(workspace) { workspace?.let { shown = it } }
                 Box(
-                    Modifier.fillMaxSize()
-                        .background(HomeBackground)
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                    Modifier.fillMaxSize().background(Canvas).windowInsetsPadding(WindowInsets.safeDrawing),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Box(Modifier.widthIn(max = 620.dp).fillMaxSize()) {
+                    Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
                         PlanningScreen(
-                            workspace!!,
+                            shown,
                             data,
                             repository::update,
                             { workspace = null },
@@ -540,15 +457,24 @@ fun App(
                             { portability = "export" },
                             { importBackup() },
                             platform,
+                            onBackup = ::exportBackup,
+                            onMessage = ::notify,
                         )
                     }
                 }
+            }
             SnackbarHost(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 90.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 96.dp)
                     .widthIn(max = 560.dp),
             )
+        }
+        when (hubEditor) {
+            "Profile" -> ProfileEditor(data, { hubEditor = null }, repository::update)
+            "Period" -> PeriodEditor(data, { hubEditor = null }, repository::update)
+            "Preferences" -> PreferencesEditor(data, platform, { hubEditor = null }, repository::update)
         }
         val editing = data.transactions.find { it.id == editingId } ?: seed
         if (ready && data.onboarded && sheet == "entry")
@@ -558,58 +484,41 @@ fun App(
                 month,
                 { sheet = null },
                 { entry ->
+                    val previous = data.transactions.find { it.id == entry.id }
                     repository.update { current ->
                         current
                             .withEntry(entry)
                             .copy(
                                 entryDraft = null,
                                 lastAccountId = entry.accountId,
-                                lastExpenseCategory =
-                                    if (entry.type == "expense") entry.category
-                                    else current.lastExpenseCategory,
-                                lastIncomeCategory =
-                                    if (entry.type == "income") entry.category
-                                    else current.lastIncomeCategory,
-                                lastMpesaFeeKind = entry.fee?.kind ?: current.lastMpesaFeeKind,
+                                lastExpenseCategory = if (entry.type == "expense") entry.category else current.lastExpenseCategory,
+                                lastIncomeCategory = if (entry.type == "income") entry.category else current.lastIncomeCategory,
+                                lastMpesaFeeKind = entry.fee?.kind?.takeIf { it != "Receive money" } ?: current.lastMpesaFeeKind,
+                                // Learn categories for payees recorded from M-Pesa messages.
+                                payeeCategories =
+                                    if (entry.id.startsWith("mpesa-") && previous != null && previous.category != entry.category && entry.type != "transfer")
+                                        (current.payeeCategories + (entry.title.lowercase().take(100) to entry.category)).entries.toList().takeLast(2000).associate { it.key to it.value }
+                                    else current.payeeCategories,
                             )
                     }
-                    scope.launch {
-                        snackbar.showSnackbar(
-                            if (editingId == null) "Transaction added." else "Transaction updated."
-                        )
-                    }
+                    scope.launch { snackbar.showSnackbar(if (editingId == null) "Transaction added." else "Transaction updated.") }
                 },
                 { confirm = "delete" },
                 isNew = editingId == null,
                 draft = data.entryDraft,
                 onDraft = { draft ->
-                    platform.saveDraft?.invoke(draft)
-                        ?: run { scope.launch { repository.update { it.acceptDraft(draft) } } }
+                    platform.saveDraft?.invoke(draft) ?: run { scope.launch { repository.update { it.acceptDraft(draft) } } }
                 },
                 onDuplicate = { old ->
                     editingId = null
-                    seed =
-                        old.copy(
-                            id = newId(),
-                            date = today().toString(),
-                            cleared = false,
-                            fee = old.fee?.copy(confirmed = false),
-                        )
+                    seed = old.copy(id = newId(), date = today().toString(), cleared = false, fee = old.fee?.copy(confirmed = false))
                     initialType = old.type
                 },
                 onTemplate = { old ->
                     action("Template saved.") {
                         repository.update { d ->
-                            val template =
-                                EntryTemplate(
-                                    d.templates.firstOrNull { it.name == old.title }?.id ?: newId(),
-                                    old.title,
-                                    old,
-                                )
-                            d.copy(
-                                templates =
-                                    d.templates.filterNot { it.id == template.id } + template
-                            )
+                            val template = EntryTemplate(d.templates.firstOrNull { it.name == old.title }?.id ?: newId(), old.title, old)
+                            d.copy(templates = d.templates.filterNot { it.id == template.id } + template)
                         }
                     }
                 },
@@ -639,17 +548,14 @@ fun App(
                 text = {
                     Text(
                         when (confirm) {
-                            "delete" -> "This entry will be permanently removed."
+                            "delete" -> "You can undo this right away, or restore it later from More › Recently deleted."
                             "restore" ->
                                 "This replaces your current ledger with $backupCount transactions and the backed-up accounts, budgets, goals, schedules, templates, and appearance settings. Device lock must be set up locally again. Export your current data first if you want to keep it."
-                            else ->
-                                "All transactions, budgets, and preferences will be removed. Export a backup first if you want to keep them."
+                            else -> "All transactions, budgets, and preferences will be removed. Export a backup first if you want to keep them."
                         }
                     )
                 },
-                dismissButton = {
-                    TextButton({ dismissConfirm() }, enabled = !busy) { Text("Cancel") }
-                },
+                dismissButton = { TextButton({ dismissConfirm() }, enabled = !busy) { Text("Cancel") } },
                 confirmButton = {
                     TextButton(
                         {
@@ -662,46 +568,29 @@ fun App(
                                     else -> "Your ledger has been reset."
                                 },
                                 undo =
-                                    if (selected == "delete")
-                                        ({
-                                            scope.launch {
-                                                repository.update { it.undoDelete(deletedIds) }
-                                            }
-                                        })
+                                    if (selected == "delete") ({ scope.launch { repository.update { it.undoDelete(deletedIds) } } })
                                     else null,
                             ) {
                                 when (selected) {
-                                    "delete" ->
-                                        repository.update {
-                                            it.deleteEntries(deletedIds).copy(entryDraft = null)
-                                        }
-                                    "restore" ->
-                                        repository.restore(
-                                            pendingBackup ?: error("Select a backup again.")
-                                        )
+                                    "delete" -> repository.update { it.deleteEntries(deletedIds).copy(entryDraft = null) }
+                                    "restore" -> repository.restore(pendingBackup ?: error("Select a backup again."))
                                     else -> repository.reset()
                                 }
-                                if (selected == "restore") {
+                                if (selected == "restore" || selected == "reset") {
                                     pendingBackup = null
-                                    onExternalBackupConsumed()
+                                    if (selected == "restore") onExternalBackupConsumed()
                                     pageName = Page.Home.name
                                     month = currentMonth()
                                     query = ""
                                     transactionFilter = "all"
                                     transactionCategory = null
+                                    workspace = null
                                 }
+                                if (selected == "reset") welcome = true
                                 confirm = null
                                 sheet = null
                                 loadError = null
                                 ready = true
-                                if (selected == "reset") {
-                                    welcome = true
-                                    pageName = Page.Home.name
-                                    month = currentMonth()
-                                    query = ""
-                                    transactionFilter = "all"
-                                    transactionCategory = null
-                                }
                             }
                         },
                         enabled = !busy,
@@ -713,7 +602,8 @@ fun App(
                                     "delete" -> "Delete"
                                     "restore" -> "Restore backup"
                                     else -> "Reset all data"
-                                }
+                                },
+                            color = if (confirm == "restore") Lime else ExpenseRed,
                         )
                     }
                 },
@@ -788,5 +678,33 @@ fun App(
                 onExternalBackupConsumed()
                 showTransactions()
             }
+    }
+}
+
+/** Accent floating action button with a springy press response. */
+@Composable
+fun AddButton(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val reduced = LocalReducedMotion.current
+    val haptic = LocalHaptic.current
+    val scale by animateFloatAsState(if (pressed) .92f else 1f, if (reduced) snap() else spring(.5f, 600f), label = "FAB")
+    Box(
+        Modifier.size(60.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(18.dp, CircleShape, ambientColor = Lime, spotColor = Lime)
+            .clip(CircleShape)
+            .background(Lime)
+            .clickable(interaction, LocalIndication.current, role = Role.Button) {
+                haptic()
+                onClick()
+            }
+            .semantics { contentDescription = "New transaction" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Outlined.Add, null, Modifier.size(26.dp), OnAccent)
     }
 }

@@ -110,6 +110,7 @@ class ReleaseFlowTest {
         click(By.text("Start Now"))
         node(By.clazz("android.widget.EditText")).text = "Alex Morgan"
         hideKeyboard()
+        scrollClick(By.desc("Currency USD"))
         click(By.text("Explore with sample data"))
         scrollClick(By.text("Let’s get started"))
         val balance = amount(node(By.res("total-balance")).text)
@@ -121,7 +122,7 @@ class ReleaseFlowTest {
         fields[1].text = "Release verification purchase"
         hideKeyboard()
         scrollClick(By.text("Add transaction"))
-        assertTrue(device.wait(Until.gone(By.text("A little money moment.")), 20_000))
+        assertTrue(device.wait(Until.gone(By.text("New transaction")), 20_000))
         assertEquals(
             balance.subtract(BigDecimal("49.99")),
             amount(node(By.res("total-balance")).text),
@@ -133,13 +134,13 @@ class ReleaseFlowTest {
             balance.subtract(BigDecimal("49.99")),
             amount(node(By.res("total-balance")).text),
         )
-        navigate(By.desc("Analytics"), By.text("Spending Overview"))
+        navigate(By.desc("Insights"), By.text("Spending Overview"))
         node(By.text("Spending Overview"))
         screenshot("android-release-analytics.png")
-        navigate(By.desc("Budgets"), By.text("Your categories"))
-        node(By.text("Your categories"))
+        navigate(By.desc("Budgets"), By.text("Categories"))
+        node(By.text("Categories"))
         screenshot("android-release-budgets.png")
-        navigate(By.desc("Transactions"), By.res("transaction-search"))
+        navigate(By.desc("Activity"), By.res("transaction-search"))
         node(By.res("transaction-search")).text = "Release verification purchase"
         hideKeyboard()
         // The result row is a separate node from the search input.
@@ -148,20 +149,23 @@ class ReleaseFlowTest {
             By.text("Edit transaction"),
         )
         hideKeyboard()
-        scrollClick(By.text("Delete transaction"))
-        click(By.text("Delete"))
+        scrollClick(By.text("Delete"))
+        node(By.text("Delete this transaction?"))
+        device.findObjects(By.text("Delete")).last().click()
+        device.waitForIdle()
         assertTrue(device.wait(Until.gone(By.text("Edit transaction")), 20_000))
         navigate(By.desc("Home"), By.res("total-balance"))
         assertEquals(balance, amount(node(By.res("total-balance")).text))
-        navigate(By.desc("Settings"), By.text("Make it yours."))
-        node(By.text("Make it yours."))
+        navigate(By.desc("More"), By.text("Appearance"))
+        scrollClick(By.text("Appearance"))
         scrollClick(By.desc("Ocean background"))
         node(By.text("#268CBA"))
         scrollClick(By.res("background-motion"))
         assertTrue(device.wait(Until.hasObject(By.res("background-motion").checked(false)), 15_000))
         device.executeShellCommand("am force-stop $app")
         launch()
-        navigate(By.desc("Settings"), By.text("Make it yours."))
+        navigate(By.desc("More"), By.text("Appearance"))
+        scrollClick(By.text("Appearance"))
         node(By.text("#268CBA"))
         assertTrue(device.wait(Until.hasObject(By.res("background-motion").checked(false)), 15_000))
         screenshot("android-release-appearance.png")

@@ -128,7 +128,7 @@ fun Button(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (enabled) Color.White else Muted) {
+        CompositionLocalProvider(LocalContentColor provides if (enabled) TextPrimary else Muted) {
             content()
         }
     }
@@ -140,7 +140,7 @@ fun OutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = RoundedCornerShape(14.dp),
-    border: BorderStroke = BorderStroke(1.dp, Color.White.copy(alpha = .18f)),
+    border: BorderStroke = BorderStroke(1.dp, Color.White.copy(alpha = .12f)),
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
     content: @Composable RowScope.() -> Unit,
 ) = Button(onClick, modifier, enabled, shape, border, Color.Transparent, contentPadding, content)
@@ -220,22 +220,21 @@ fun OutlinedTextField(
             modifier
                 .onFocusChanged { focused = it.isFocused }
                 .clip(shape)
-                .background(Color.Black.copy(alpha = .13f))
+                .background(CardHigh)
                 .border(
-                    if (focused) 1.5.dp else 1.dp,
-                    if (isError) ErrorColor
-                    else if (focused) Lime.copy(alpha = .75f) else Color.White.copy(alpha = .15f),
+                    if (focused || isError) 1.5.dp else 1.dp,
+                    if (isError) ErrorColor else if (focused) Lime.copy(alpha = .8f) else Hairline,
                     shape,
                 ),
         decorationBox = { inner ->
             Column(
-                Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (label != null)
                     CompositionLocalProvider(
                         LocalContentColor provides if (isError) ErrorColor else Muted,
-                        LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 11.sp),
+                        LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 12.sp),
                     ) {
                         label()
                     }
@@ -277,29 +276,29 @@ fun FilterChip(
     val reduced = LocalReducedMotion.current
     val fill by
         animateColorAsState(
-            if (selected) Lime.copy(alpha = .11f) else Color.Transparent,
+            if (selected) Lime.copy(alpha = .16f) else CardHigh,
             tween(if (reduced) 0 else 180),
             label = "Selection fill",
         )
     val outline by
         animateColorAsState(
-            if (selected) Lime.copy(alpha = .6f) else Color.White.copy(alpha = .14f),
+            if (selected) Lime.copy(alpha = .55f) else Hairline,
             tween(if (reduced) 0 else 180),
             label = "Selection border",
         )
     Row(
         modifier
-            .clip(RoundedCornerShape(13.dp))
+            .clip(CircleShape)
             .background(fill)
-            .border(1.dp, outline, RoundedCornerShape(13.dp))
+            .border(1.dp, outline, CircleShape)
             .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 13.dp, vertical = 10.dp),
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadingIcon != null) leadingIcon()
-        CompositionLocalProvider(LocalContentColor provides if (selected) Color.White else Muted) {
+        CompositionLocalProvider(LocalContentColor provides if (selected) Lime else TextPrimary.copy(alpha = .82f)) {
             label()
         }
     }
@@ -341,12 +340,12 @@ fun Checkbox(
     ) {
         Box(
             Modifier.size(19.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(RoundedCornerShape(6.dp))
                 .background(if (checked) Lime else Color.Transparent)
-                .border(1.dp, if (checked) Lime else Muted, RoundedCornerShape(5.dp)),
+                .border(1.5.dp, if (checked) Lime else Subtle, RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), Color(0xFF15210F))
+            if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), OnAccent)
         }
     }
 }
@@ -379,20 +378,13 @@ fun Switch(
         Box(
             Modifier.size(44.dp, 24.dp)
                 .clip(CircleShape)
-                .background(
-                    if (checked) Lime.copy(alpha = .23f) else Color.White.copy(alpha = .08f)
-                )
-                .border(
-                    1.dp,
-                    if (checked) Lime.copy(alpha = .6f) else Color.White.copy(alpha = .18f),
-                    CircleShape,
-                )
+                .background(if (checked) Lime else Color.White.copy(alpha = .12f))
         ) {
             Box(
                 Modifier.offset(x = (3 + 20 * progress).dp, y = 3.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(if (checked) Lime else Muted)
+                    .background(if (checked) OnAccent else Color.White.copy(alpha = .75f))
             )
         }
     }
@@ -476,9 +468,10 @@ internal expect fun OverlayWindow(onDismissRequest: () -> Unit, content: @Compos
 class SheetController(private val reduced: Boolean = false) {
     val fraction = Animatable(1f)
 
-    suspend fun hide() = fraction.animateTo(1f, tween(if (reduced) 0 else 180))
+    suspend fun hide() = fraction.animateTo(1f, tween(if (reduced) 0 else 200, easing = FastOutLinearInEasing))
 
-    suspend fun show() = fraction.animateTo(0f, tween(if (reduced) 0 else 240))
+    suspend fun show() =
+        fraction.animateTo(0f, if (reduced) snap() else spring(dampingRatio = .86f, stiffness = 420f))
 }
 
 @Composable
@@ -503,7 +496,7 @@ fun SheetOverlay(
     OverlayWindow(::dismiss) {
         BoxWithConstraints(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = .5f))
+                .background(Color.Black.copy(alpha = .62f))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
         ) {
@@ -521,20 +514,16 @@ fun SheetOverlay(
                     .fillMaxWidth()
                     .heightIn(max = maxHeight * .94f)
                     .graphicsLayer { translationY = size.height * sheetState.fraction.value }
-                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                    .background(containerColor)
-                    .border(
-                        1.dp,
-                        Color.White.copy(alpha = .10f),
-                        RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-                    )
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(Color(0xFF111513))
+                    .border(1.dp, Hairline, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .pointerInput(Unit) { detectTapGestures {} }
             ) {
                 Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
                     Box(
-                        Modifier.size(36.dp, 3.dp)
+                        Modifier.size(40.dp, 4.dp)
                             .clip(CircleShape)
-                            .background(Muted.copy(alpha = .5f))
+                            .background(Color.White.copy(alpha = .18f))
                     )
                 }
                 content()
@@ -573,15 +562,26 @@ fun AlertDialog(
                     .widthIn(max = 480.dp)
                     .fillMaxWidth()
                     .heightIn(max = 720.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Card)
-                    .border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Color(0xFF161A18))
+                    .border(1.dp, Hairline, RoundedCornerShape(26.dp))
                     .pointerInput(Unit) { detectTapGestures {} }
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                title()
-                Box(Modifier.weight(1f, fill = false)) { text() }
+                CompositionLocalProvider(
+                    LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                ) {
+                    title()
+                }
+                Box(Modifier.weight(1f, fill = false)) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides Muted,
+                        LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 21.sp),
+                    ) {
+                        text()
+                    }
+                }
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -611,7 +611,7 @@ fun DropdownMenu(
                 Modifier.width(260.dp)
                     .heightIn(max = 340.dp)
                     .clip(RoundedCornerShape(17.dp))
-                    .background(Card)
+                    .background(Color(0xFF1A1F1C))
                     .border(1.dp, Line, RoundedCornerShape(17.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(6.dp),
@@ -685,17 +685,20 @@ fun SnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     ) {
         Row(
             Modifier.clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF17241C))
-                .border(1.dp, Color(0xFF344D35), RoundedCornerShape(16.dp))
-                .padding(15.dp)
+                .background(Color(0xFF222826))
+                .border(1.dp, Hairline, RoundedCornerShape(16.dp))
+                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                .heightIn(min = 44.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), Lime)
-            Text(state.lastMessage, Modifier.weight(1f), fontSize = 12.sp)
+            Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), Lime)
+            Text(state.lastMessage, Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 13.sp)
             if (state.actionLabel != null)
-                TextButton(state::performAction) { Text(state.actionLabel!!, fontSize = 12.sp) }
+                TextButton(state::performAction) {
+                    Text(state.actionLabel!!, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
         }
     }
 }
@@ -703,56 +706,63 @@ fun SnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
 @Composable
 fun BottomNavigation(selected: Page, onSelect: (Page) -> Unit) {
     val reduced = LocalReducedMotion.current
-    Row(
-        Modifier.fillMaxWidth()
-            .background(Color(0xF5080D09))
-            .padding(horizontal = 6.dp, vertical = 9.dp)
-    ) {
-        Page.entries.forEach { page ->
-            val icon =
-                when (page) {
-                    Page.Home -> Icons.Outlined.Home
-                    Page.Transactions -> Icons.Outlined.NorthEast
-                    Page.Budgets -> Icons.Outlined.AccountBalanceWallet
-                    Page.Analytics -> Icons.Outlined.BarChart
-                    Page.Settings -> Icons.Outlined.Settings
+    Column(Modifier.fillMaxWidth().background(Color(0xFF0D100E))) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Page.entries.forEach { page ->
+                val active = page == selected
+                val tint by
+                    animateColorAsState(
+                        if (active) Lime else Muted,
+                        tween(if (reduced) 0 else 180),
+                        label = "Tab tint",
+                    )
+                val pill by
+                    animateColorAsState(
+                        if (active) Lime.copy(alpha = .15f) else Color.Transparent,
+                        tween(if (reduced) 0 else 200),
+                        label = "Tab fill",
+                    )
+                Column(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .selectable(active, role = Role.Tab, onClick = { onSelect(page) })
+                        .semantics { contentDescription = page.label }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val bounce by
+                        animateFloatAsState(
+                            if (active) 1f else .92f,
+                            if (reduced) snap() else spring(.45f, 500f),
+                            label = "Tab bounce",
+                        )
+                    Box(
+                        Modifier.size(52.dp, 30.dp)
+                            .graphicsLayer {
+                                scaleX = bounce
+                                scaleY = bounce
+                            }
+                            .clip(CircleShape)
+                            .background(pill),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(page.icon, null, Modifier.size(21.dp), tint)
+                    }
+                    BasicText(
+                        page.label,
+                        Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        style =
+                            LocalTextStyle.current.copy(
+                                color = tint,
+                                textAlign = TextAlign.Center,
+                                fontWeight = if (active) FontWeight.SemiBold else null,
+                            ),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
+                    )
                 }
-            val label =
-                when (page) {
-                    Page.Transactions -> "Activity"
-                    Page.Analytics -> "Insights"
-                    else -> page.label
-                }
-            val tint by
-                animateColorAsState(
-                    if (page == selected) Lime else Muted,
-                    tween(if (reduced) 0 else 180),
-                    label = "Tab tint",
-                )
-            val fill by
-                animateColorAsState(
-                    if (page == selected) Color.White.copy(alpha = .035f) else Color.Transparent,
-                    tween(if (reduced) 0 else 200),
-                    label = "Tab fill",
-                )
-            Column(
-                Modifier.weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(fill)
-                    .selectable(page == selected, role = Role.Tab, onClick = { onSelect(page) })
-                    .semantics { contentDescription = page.label }
-                    .padding(vertical = 9.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(icon, null, Modifier.size(21.dp), tint)
-                BasicText(
-                    label,
-                    Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                    style = LocalTextStyle.current.copy(color = tint, textAlign = TextAlign.Center),
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 10.sp),
-                )
             }
         }
     }
@@ -816,7 +826,8 @@ fun BudgetDatePicker(initialDate: String, onDismiss: () -> Unit, onConfirm: (Str
                                         .height(40.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (selected == date) Lime.copy(alpha = .22f)
+                                            if (selected == date) Lime
+                                            else if (date == today().toString()) CardHigh
                                             else Color.Transparent
                                         )
                                         .selectable(
@@ -832,7 +843,8 @@ fun BudgetDatePicker(initialDate: String, onDismiss: () -> Unit, onConfirm: (Str
                                     Text(
                                         day.toString(),
                                         fontSize = 12.sp,
-                                        color = if (selected == date) Lime else Color.White,
+                                        color = if (selected == date) OnAccent else TextPrimary,
+                                        fontWeight = if (selected == date) FontWeight.SemiBold else null,
                                     )
                                 }
                             }

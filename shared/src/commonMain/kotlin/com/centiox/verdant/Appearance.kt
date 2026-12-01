@@ -149,15 +149,15 @@ fun LiquidBackground(hex: String, moving: Boolean, modifier: Modifier = Modifier
 fun AppearancePanel(data: BudgetData, busy: Boolean, onChange: (String, Boolean) -> Unit) {
     var custom by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Make it yours.", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text("Liquid background", fontSize = 12.sp, color = Muted)
+        Text("Accent color", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text("Used for buttons, charts and the animated balance card.", fontSize = 12.sp, color = Muted)
         Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp))) {
             LiquidBackground(
                 data.backgroundColor,
                 data.animateBackground,
                 Modifier.matchParentSize(),
             )
-            Text("Balance header preview", Modifier.align(Alignment.Center), fontSize = 12.sp)
+            Text("Balance card preview", Modifier.align(Alignment.Center), fontSize = 12.sp)
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -187,7 +187,7 @@ fun AppearancePanel(data: BudgetData, busy: Boolean, onChange: (String, Boolean)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Animate background", fontSize = 13.sp)
+                Text("Animate balance card", fontSize = 14.sp)
                 Text("Turn off for less motion.", fontSize = 11.sp, color = Muted)
             }
             Switch(

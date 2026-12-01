@@ -30,6 +30,12 @@ class UiTest {
             }
         }
 
+    /** Sample ledger with every record dated today, so counts don't depend on the calendar. */
+    private fun fixedSample(currency: String = "USD") =
+        sampleData("Alex", currency).let { d ->
+            d.copy(transactions = d.transactions.map { it.copy(date = today().toString()) })
+        }
+
     private fun SkikoComposeUiTest.save(name: String) {
         val directory = File(System.getProperty("verdant.screenshots"))
         directory.mkdirs()
@@ -54,7 +60,7 @@ class UiTest {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
             }
             save("kotlin-home-$width.png")
-            onNodeWithContentDescription("Analytics").performClick()
+            onNodeWithContentDescription("Insights").performClick()
             waitForIdle()
             save("kotlin-analytics-$width.png")
             onNodeWithContentDescription("Budgets").performClick()
@@ -94,7 +100,7 @@ class UiTest {
             }
             mainClock.autoAdvance = false
             mainClock.advanceTimeBy(1000)
-            onNodeWithContentDescription("Settings").performClick()
+            onNodeWithContentDescription("More").performClick()
             mainClock.advanceTimeByFrame()
             val start = motionFrame("motion-page-start.png")
             mainClock.advanceTimeBy(160)
@@ -115,7 +121,7 @@ class UiTest {
                 end.contentEquals(still),
                 "Completed transition must settle without residual movement",
             )
-            onNodeWithText("Make it yours.").assertIsDisplayed()
+            onNodeWithText("Accounts").assertIsDisplayed()
         }
 
     @Test
@@ -176,7 +182,7 @@ class UiTest {
                     "Last content must remain above navigation: $bounds / $nav",
                 )
             }
-            onNodeWithContentDescription("Transactions").performClick()
+            onNodeWithContentDescription("Activity").performClick()
             save("coherent-activity-$scale.png")
             repeat(3) { onNodeWithTag("transaction-list").performTouchInput { swipeUp() } }
             assertTrue(onAllNodesWithTag("transaction-scroll-999").fetchSemanticsNodes().isEmpty())
@@ -188,18 +194,18 @@ class UiTest {
             onNodeWithContentDescription("Budgets").performClick()
             save("coherent-budgets-$scale.png")
             repeat(2) { onNodeWithTag("budgets-scroll").performTouchInput { swipeUp() } }
-            onNodeWithText("Other").performScrollTo()
-            assertAboveNavigation(onNodeWithText("Other"))
+            onNodeWithTag("budget-category-Transaction fees").performScrollTo()
+            assertAboveNavigation(onNodeWithTag("budget-category-Transaction fees"))
             save("coherent-budgets-bottom-$scale.png")
-            onNodeWithText("MONTHLY SPENDING PLAN").performScrollTo().assertIsDisplayed()
-            onNodeWithContentDescription("Analytics").performClick()
+            onNodeWithText("Monthly plan").performScrollTo().assertIsDisplayed()
+            onNodeWithContentDescription("Insights").performClick()
             save("coherent-insights-$scale.png")
             repeat(2) { onNodeWithTag("analytics-scroll").performTouchInput { swipeUp() } }
             onNodeWithText("Record 997").performScrollTo()
             assertAboveNavigation(onNodeWithText("Record 997"))
             save("coherent-insights-bottom-$scale.png")
             onNodeWithTag("analytics-total").performScrollTo().assertIsDisplayed()
-            onNodeWithContentDescription("Settings").performClick()
+            onNodeWithContentDescription("More").performClick()
             save("coherent-settings-$scale.png")
             repeat(2) { onNodeWithTag("settings-scroll").performTouchInput { swipeUp() } }
             onNodeWithTag("settings-footer").performScrollTo()
@@ -207,7 +213,7 @@ class UiTest {
             save("coherent-settings-bottom-$scale.png")
             onNodeWithText("Reset all data").performScrollTo().performClick()
             onNodeWithText("Cancel").performClick()
-            onNodeWithText("Make it yours.").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Appearance").performScrollTo().assertIsDisplayed()
             save("coherent-settings-return-$scale.png")
         }
     }
@@ -215,7 +221,7 @@ class UiTest {
     @Test
     fun homeLinksUseCurrentMonthAndActionLabelsWork() =
         runSkikoComposeUiTest(size = Size(393f, 900f)) {
-            val original = sampleData("Alex", "USD")
+            val original = fixedSample()
             val previous = shiftMonth(currentMonth(), -1)
             val data =
                 original.copy(
@@ -243,18 +249,18 @@ class UiTest {
                 )
                 .assertExists()
             onNodeWithContentDescription("Close").performClick()
-            onNodeWithContentDescription("Transactions").performClick()
+            onNodeWithContentDescription("Activity").performClick()
             onNodeWithContentDescription("Previous month").performClick()
             onNodeWithText("1 transaction").assertExists()
             onNodeWithContentDescription("Home").performClick()
-            onNodeWithText("See all").performScrollTo().performClick()
+            onNodeWithText("See all").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             onNodeWithText(monthLabel(currentMonth())).assertExists()
-            onNodeWithText("9 transactions").assertExists()
+            onNodeWithText("${original.transactions.size} transactions").assertExists()
             onNodeWithContentDescription("Home").performClick()
             onNodeWithText("Expense").performClick()
             onNodeWithTag("entry-amount").assertExists()
             onNodeWithContentDescription("Close").performClick()
-            onNodeWithText("Income").performClick()
+            onNodeWithContentDescription("Add income").performClick()
             onNode(hasText("Income") and isSelected()).assertExists()
         }
 
@@ -282,11 +288,11 @@ class UiTest {
             waitUntil(timeoutMillis = 10000) {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithTag("monthly-cashflow").assertTextEquals("−$1.00 this month")
+            onNodeWithTag("monthly-cashflow").assertTextEquals("−$1.00 net in ${monthLabel(currentMonth())}")
             onNodeWithText("Save & Grow").assertDoesNotExist()
             onNodeWithText("Time to rebalance").assertDoesNotExist()
             onNodeWithTag("home-transactions").assertExists()
-            onNodeWithText("Groceries").assertExists()
+            onAllNodesWithText("Groceries").onFirst().assertExists()
             save("kotlin-home-over-budget.png")
         }
 
@@ -299,13 +305,15 @@ class UiTest {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
             }
             onNodeWithContentDescription("Add transaction").performClick()
-            onNodeWithContentDescription("Choose date").performScrollTo().performClick()
-            onNodeWithContentDescription("1 ${monthLabel(currentMonth())}")
+            val day = if (today().day == 1) 2 else 1
+            onNodeWithTag("entry-date").performScrollTo().performClick()
+            onNodeWithContentDescription("$day ${monthLabel(currentMonth())}")
                 .performScrollTo()
                 .performClick()
             save("kotlin-custom-calendar.png")
             onNodeWithText("Done").performClick()
-            onNodeWithTag("entry-date").assertTextContains("${currentMonth()}-01")
+            onNodeWithTag("entry-date")
+                .assertTextContains(friendlyDate("${currentMonth()}-${day.toString().padStart(2, '0')}"))
             save("kotlin-custom-entry.png")
         }
 
@@ -317,7 +325,8 @@ class UiTest {
             waitUntil(timeoutMillis = 10000) {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithContentDescription("Settings").performClick()
+            onNodeWithContentDescription("More").performClick()
+            onNodeWithText("Appearance").performScrollTo().performClick()
             onNodeWithContentDescription("Ocean background").performScrollTo().performClick()
             waitUntil(timeoutMillis = 10000) { repository.data.value.backgroundColor == "#268CBA" }
             onNodeWithTag("background-motion").performScrollTo().performClick()
@@ -338,6 +347,7 @@ class UiTest {
             onNodeWithText("Apply color").performClick()
             waitUntil(timeoutMillis = 10000) { repository.data.value.backgroundColor == "#CC5BCE" }
             assertFalse(repository.data.value.animateBackground)
+            onNodeWithContentDescription("Close tools").performClick()
             onNodeWithContentDescription("Home").performClick()
             save("kotlin-liquid-purple-home.png")
         }
@@ -374,7 +384,7 @@ class UiTest {
     @Test
     fun categoryFiltersSurviveNavigationAndCanBeCleared() =
         runSkikoComposeUiTest(size = Size(360f, 900f)) {
-            val sample = sampleData("Alex", "USD")
+            val sample = fixedSample()
             val data =
                 sample.copy(
                     transactions =
@@ -392,26 +402,24 @@ class UiTest {
             waitUntil(timeoutMillis = 10000) {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithContentDescription("Analytics").performClick()
-            onAllNodes(hasText("Groceries") and hasClickAction())
-                .onFirst()
-                .performScrollTo()
-                .performClick()
-            onNodeWithText("2 transactions").assertExists()
+            onNodeWithContentDescription("Insights").performClick()
+            val groceries = sample.transactions.count { it.category == "Groceries" }
+            onNodeWithTag("analytics-category-Groceries").performScrollTo().performClick()
+            onNodeWithText("$groceries transactions").assertExists()
             onNodeWithText("Groceries storage").assertDoesNotExist()
             onNodeWithContentDescription("Home").performClick()
-            onNodeWithContentDescription("Transactions").performClick()
-            onNodeWithText("2 transactions").assertExists()
+            onNodeWithContentDescription("Activity").performClick()
+            onNodeWithText("$groceries transactions").assertExists()
             onNodeWithTag("transaction-search").performTextInput(" Weekly ")
             onNodeWithText("1 transaction").assertExists()
-            onNodeWithContentDescription("Analytics").performClick()
-            onNodeWithContentDescription("Transactions").performClick()
+            onNodeWithContentDescription("Insights").performClick()
+            onNodeWithContentDescription("Activity").performClick()
             onNodeWithTag("transaction-search").assertTextContains(" Weekly ")
             save("kotlin-filtered-activity.png")
             onNodeWithContentDescription("Clear search").performClick()
-            onNodeWithText("2 transactions").assertExists()
-            onNodeWithText("Clear filters").performClick()
-            onNodeWithText("10 transactions").assertExists()
+            onNodeWithText("$groceries transactions").assertExists()
+            onNodeWithText("Clear").performClick()
+            onNodeWithText("${data.transactions.size} transactions").assertExists()
         }
 
     @Test
@@ -463,7 +471,7 @@ class UiTest {
             waitUntil(timeoutMillis = 10000) {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithContentDescription("Analytics").performClick()
+            onNodeWithContentDescription("Insights").performClick()
             onNodeWithTag("analytics-total").performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult
             ) { action ->
@@ -505,10 +513,10 @@ class UiTest {
             }
             onNodeWithTag("entry-amount").performTextInput(",50")
             onNodeWithTag("entry-title").performTextInput("Morning tea")
-            onNodeWithTag("save-entry").performScrollTo().performClick()
+            onNodeWithTag("save-entry").performClick()
             onNodeWithTag("form-error").assertExists()
             onNodeWithTag("entry-title").assertTextContains("Morning tea")
-            onNodeWithTag("save-entry").performScrollTo().performClick()
+            onNodeWithTag("save-entry").performClick()
             waitUntil(timeoutMillis = 10000) { dismissed }
             assertEquals(2, attempts.size)
             assertEquals(attempts[0].id, attempts[1].id)
@@ -526,6 +534,7 @@ class UiTest {
             save("kotlin-welcome.png")
             onNodeWithTag("start").performScrollTo().performClick()
             onNodeWithTag("profile-name").performTextInput("Alex")
+            onNodeWithContentDescription("Currency USD").performScrollTo().performClick()
             onNodeWithTag("finish-setup").performScrollTo().performClick()
             waitUntil(timeoutMillis = 10000) {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
@@ -535,7 +544,7 @@ class UiTest {
             save("kotlin-entry.png")
             onNodeWithTag("entry-amount").performTextInput("12.99")
             onNodeWithTag("entry-title").performTextInput("Morning coffee")
-            onNodeWithTag("save-entry").performScrollTo().performClick()
+            onNodeWithTag("save-entry").performClick()
             waitForIdle()
             onNodeWithTag("total-balance").assertTextEquals("−$12.99")
             onNodeWithContentDescription("Set a budget").performClick()
@@ -543,7 +552,7 @@ class UiTest {
             onNodeWithTag("save-budgets").performScrollTo().performClick()
             waitForIdle()
             onNodeWithContentDescription("Budgets").performClick()
-            onNodeWithText("$100.00 left to spend").assertExists()
+            onNodeWithTag("budget-spent-Groceries", useUnmergedTree = true).assertTextEquals("$0.00 of $100.00")
         }
 
     @Test
@@ -570,7 +579,7 @@ class UiTest {
                 onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
             }
             save("kotlin-large-text.png")
-            onNodeWithContentDescription("Transactions").performClick()
+            onNodeWithContentDescription("Activity").performClick()
             onNodeWithText("Record 999").assertExists()
             check(onAllNodes(hasClickAction()).fetchSemanticsNodes().size < 40) {
                 "Long histories must not compose all rows."

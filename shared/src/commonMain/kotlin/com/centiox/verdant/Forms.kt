@@ -3,6 +3,17 @@
 package com.centiox.verdant
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -161,7 +172,7 @@ fun EntrySheet(
         }
     val principal = runCatching { parseAmount(amount) }.getOrNull()
     val quote =
-        if (ledger.currency == "KES" && principal != null) quoteMpesaFee(feeKind, principal)
+        if (ledger.currency == "KES" && principal != null) ledger.quoteFee(feeKind, principal)
         else null
     var quoteSignature by
         rememberSaveable(entry?.id) {
@@ -176,6 +187,16 @@ fun EntrySheet(
             if (quoteSignature != "$feeKind|$amount") feeConfirmed = false
             quoteSignature = "$feeKind|$amount"
         }
+    }
+    var feeTouched by rememberSaveable(entry?.id) { mutableStateOf(restoring != null || !isNew) }
+    var feeSeen by remember { mutableStateOf("$account|$type") }
+    LaunchedEffect(account, type) {
+        // New entries follow the selected account: M-Pesa charges fees, bank and cash do not.
+        if (feeSeen != "$account|$type" && !feeTouched && ledger.currency == "KES") {
+            val kind = ledger.accounts.find { it.id == account }?.kind
+            feeEnabled = type != "income" && (kind == "M-Pesa" || (ledger.mpesaFeesDefault && kind == "General"))
+        }
+        feeSeen = "$account|$type"
     }
     LaunchedEffect(type) {
         if (feeAutomatic && type == "income") feeKind = "Receive money"
@@ -266,333 +287,369 @@ fun EntrySheet(
     val scope = rememberCoroutineScope { kotlinx.coroutines.Dispatchers.Main.immediate }
     val focus = LocalFocusManager.current
     val sheetState = rememberSheetController()
+    var details by rememberSaveable(entry?.id) {
+        mutableStateOf(note.isNotBlank() || splitCategories.isNotEmpty() || (restoring?.cleared ?: entry?.cleared ?: false))
+    }
+    fun save() {
+        if (busy) return
+        error = null
+        busy = true
+        scope.launch {
+            try {
+                try {
+                    val principalValue = parseAmount(amount)
+                    val next =
+                        Entry(
+                            draftId,
+                            title.trim().ifEmpty {
+                                when (type) {
+                                    "transfer" -> "Transfer"
+                                    "income" -> category.takeIf { it != "Other" } ?: "Income"
+                                    else -> category
+                                }
+                            },
+                            principalValue,
+                            type,
+                            category,
+                            date,
+                            account,
+                            if (type == "transfer") destination else null,
+                            if (type == "expense") splitCategories.mapIndexed { i, c -> Split(c, parseAmount(splitAmounts[i])) } else emptyList(),
+                            cleared,
+                            note,
+                            if (!feeEnabled) null
+                            else if (feeAutomatic && quote != null) quote.copy(confirmed = feeConfirmed)
+                            else if (
+                                entry?.fee != null &&
+                                    entry.amount == principalValue &&
+                                    entry.fee.kind == feeKind &&
+                                    entry.fee.amount == zeroOrAmount(feeInput)
+                            )
+                                entry.fee.copy(confirmed = feeConfirmed)
+                            else manualFee(zeroOrAmount(feeInput), feeKind, principalValue, feeConfirmed),
+                        )
+                    validate(ledger.copy(transactions = listOf(next)))
+                    onSave(next)
+                    completed.value = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error =
+                        if (e is IllegalArgumentException) e.message
+                        else "Could not save this transaction. Your saved data is unchanged."
+                    return@launch
+                }
+                focus.clearFocus()
+                finishSheet({ sheetState.hide() }, onDismiss)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val typeColor =
+        when (type) {
+            "income" -> IncomeGreen
+            "transfer" -> Color(0xFF8FB4E8)
+            else -> ExpenseRed
+        }
     SheetOverlay(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = Card,
         sheetState = sheetState,
         dismissEnabled = !busy,
     ) {
+        Row(Modifier.padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (isNew) "New transaction" else "Edit transaction",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                {
+                    scope.launch {
+                        focus.clearFocus()
+                        finishSheet({ sheetState.hide() }, onDismiss)
+                    }
+                },
+                enabled = !busy,
+            ) {
+                Icon(Icons.Outlined.Close, "Close", Modifier.size(20.dp))
+            }
+        }
         Column(
             Modifier.fillMaxWidth()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(17.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (isNew) "A little money moment." else "Edit transaction",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    {
-                        scope.launch {
-                            focus.clearFocus()
-                            finishSheet({ sheetState.hide() }, onDismiss)
-                        }
-                    },
-                    enabled = !busy,
-                ) {
-                    Icon(Icons.Outlined.Close, "Close")
+            SegmentedControl(
+                listOf("expense" to "Expense", "income" to "Income", "transfer" to "Transfer"),
+                type,
+                { type = it },
+                enabled = { value -> !busy && (value != "transfer" || ledger.accounts.count { !it.archived } > 1) },
+                colorFor = {
+                    when (it) {
+                        "income" -> IncomeGreen
+                        "transfer" -> Color(0xFF8FB4E8)
+                        else -> ExpenseRed
+                    }
+                },
+            )
+            // Amount hero
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(ledger.currency, fontSize = 13.sp, color = Muted, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(40.dp))
+                    BasicTextField(
+                        amount,
+                        { amount = it.take(32).filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                        enabled = !busy,
+                        singleLine = true,
+                        textStyle =
+                            LocalTextStyle.current.copy(
+                                fontSize = 44.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (amount.isEmpty()) Subtle else typeColor,
+                                textAlign = TextAlign.Center,
+                                letterSpacing = (-1).sp,
+                            ),
+                        cursorBrush = SolidColor(typeColor),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
+                        modifier = Modifier.weight(1f).testTag("entry-amount").semantics { contentDescription = "Amount" },
+                        decorationBox = { inner ->
+                            Box(contentAlignment = Alignment.Center) {
+                                if (amount.isEmpty())
+                                    Text("0.00", fontSize = 44.sp, fontWeight = FontWeight.SemiBold, color = Subtle, letterSpacing = (-1).sp)
+                                inner()
+                            }
+                        },
+                    )
+                    IconButton({
+                        calculatorInput = amount
+                        calculator = true
+                    }, Modifier.size(40.dp)) {
+                        Icon(Icons.Outlined.Calculate, "Amount calculator", Modifier.size(20.dp), Muted)
+                    }
+                }
+                if (feeEnabled && principal != null) {
+                    val enteredFee = runCatching { zeroOrAmount(feeInput) }.getOrNull()
+                    if (enteredFee != null && enteredFee > 0)
+                        Text(
+                            "${if (type == "income") "You receive" else "Total from account"} ${money(if (type == "income") principal - enteredFee else principal + enteredFee, ledger.currency)}",
+                            fontSize = 12.sp,
+                            color = Muted,
+                        )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("expense" to "Expense", "income" to "Income", "transfer" to "Transfer")
-                    .forEach { (value, label) ->
-                        FilterChip(
-                            type == value,
-                            { type = value },
-                            enabled =
-                                !busy &&
-                                    (value != "transfer" ||
-                                        ledger.accounts.count { !it.archived } > 1),
-                            label = { Text(label, fontSize = 12.sp) },
-                            leadingIcon = {
-                                Icon(
-                                    if (value == "income") Icons.Outlined.SouthWest
-                                    else Icons.Outlined.NorthEast,
-                                    null,
-                                    Modifier.size(16.dp),
-                                    tint =
-                                        if (value == "income") IncomeGreen
-                                        else if (value == "expense") ExpenseRed else Lime,
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-            }
-            OutlinedTextField(
-                amount,
-                { amount = it.take(32) },
-                enabled = !busy,
-                label = { Text("Amount") },
-                placeholder = { Text("0.00") },
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType = KeyboardType.Decimal,
-                        imeAction = ImeAction.Next,
-                    ),
-                keyboardActions =
-                    KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
-                singleLine = true,
-                textStyle =
-                    LocalTextStyle.current.copy(fontSize = 27.sp, fontWeight = FontWeight.SemiBold),
-                shape = RoundedCornerShape(15.dp),
-                modifier = Modifier.fillMaxWidth().testTag("entry-amount"),
-            )
             OutlinedTextField(
                 title,
                 { title = it.take(100) },
                 enabled = !busy,
-                label = { Text("What was it for?") },
+                label = { Text(if (type == "transfer") "Description · optional" else "Description") },
                 placeholder = {
                     Text(
-                        if (type == "expense") "e.g. Weekly groceries" else "e.g. Monthly salary",
-                        fontSize = 12.sp,
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions =
-                    KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
-                modifier = Modifier.fillMaxWidth().testTag("entry-title"),
-            )
-            TextButton({
-                calculatorInput = amount
-                calculator = true
-            }) {
-                Text("Amount calculator")
-            }
-            AccountChoice(ledger, account, { account = it })
-            if (type == "transfer")
-                AccountChoice(
-                    ledger,
-                    destination ?: account,
-                    { destination = it },
-                    "Destination account",
-                )
-            else
-                ChoiceField(
-                    "Category",
-                    category,
-                    categories,
-                    { category = it },
-                    Modifier.testTag("entry-category"),
-                    enabled = !busy,
-                )
-            if (type == "expense") {
-                splitCategories.forEachIndexed { i, c ->
-                    ChoiceField(
-                        "Split ${i + 1} category",
-                        c,
-                        (categories + c).distinct(),
-                        { v -> splitCategories = ArrayList(splitCategories).also { it[i] = v } },
-                    )
-                    Field(
-                        "Split ${i + 1} amount",
-                        splitAmounts[i],
-                        { v -> splitAmounts = ArrayList(splitAmounts).also { it[i] = v.take(32) } },
-                    )
-                    TextButton({
-                        splitCategories = ArrayList(splitCategories).also { it.removeAt(i) }
-                        splitAmounts = ArrayList(splitAmounts).also { it.removeAt(i) }
-                    }) {
-                        Text("Remove split")
-                    }
-                }
-                TextButton({
-                    if (splitCategories.size < 30) {
-                        splitCategories = ArrayList(splitCategories + category)
-                        splitAmounts = ArrayList(splitAmounts + "")
-                    }
-                }) {
-                    Text("Add category split")
-                }
-                if (splitCategories.isNotEmpty())
-                    Text(
-                        "Split amounts must total the amount above exactly.",
-                        fontSize = 11.sp,
-                        color = Muted,
-                    )
-            }
-            Row {
-                TextButton({ date = today().toString() }) { Text("Today") }
-                TextButton({ date = today().minus(1, DateTimeUnit.DAY).toString() }) {
-                    Text("Yesterday")
-                }
-            }
-            OutlinedTextField(
-                date,
-                { date = it.take(10) },
-                enabled = !busy,
-                label = { Text("Date") },
-                placeholder = { Text("YYYY-MM-DD") },
-                singleLine = true,
-                trailingIcon = {
-                    IconButton(
-                        enabled = !busy,
-                        onClick = {
-                            focus.clearFocus()
-                            calendar = true
+                        when (type) {
+                            "expense" -> "e.g. Weekly groceries"
+                            "income" -> "e.g. Monthly salary"
+                            else -> "e.g. Move to savings"
                         },
-                    ) {
-                        Icon(Icons.Outlined.CalendarMonth, "Choose date")
-                    }
+                        fontSize = 14.sp,
+                    )
                 },
-                shape = RoundedCornerShape(14.dp),
+                singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth().testTag("entry-date"),
+                modifier = Modifier.fillMaxWidth().testTag("entry-title"),
             )
-            ToggleRow(
-                "Track transaction fee",
-                "Keep the fee separate from the amount paid or transferred.",
-                feeEnabled,
-                { feeEnabled = it },
-            )
-            if (feeEnabled) {
-                ChoiceField("M-Pesa transaction type", feeKind, feeKinds, { feeKind = it })
-                if (ledger.currency == "KES")
-                    ToggleRow(
-                        "Use reference fee",
-                        "An offline estimate; your actual charge may differ.",
-                        feeAutomatic,
-                        { feeAutomatic = it },
-                    )
-                if (feeAutomatic && quote == null)
-                    Text(
-                        "No reliable reference quote for this amount/type. Enter the actual fee from your statement. Expired promotions are not applied.",
-                        fontSize = 11.sp,
-                        color = Orange,
-                    )
-                Field(
-                    "Fee actually charged · enter 0 if free",
-                    feeInput,
-                    {
-                        feeInput = it.take(32)
-                        feeAutomatic = false
-                        feeConfirmed = true
-                    },
-                )
-                if (quote != null)
-                    Text(
-                        "Reference fee: ${money(quote.amount, ledger.currency)} · ${money(quote.bandMin, ledger.currency)}–${money(quote.bandMax, ledger.currency)} band",
-                        fontSize = 11.sp,
-                        color = Muted,
-                    )
-                val enteredFee = runCatching { zeroOrAmount(feeInput) }.getOrNull()
-                if (principal != null && enteredFee != null)
-                    Text(
-                        "${if (type == "income") "Net received" else "Total account debit"}: ${money(if (type == "income") principal - enteredFee else principal + enteredFee, ledger.currency)}",
-                        fontSize = 13.sp,
-                    )
-                ToggleRow(
-                    "Fee confirmed",
-                    "I checked this charge against the receipt or statement.",
-                    feeConfirmed,
-                    { feeConfirmed = it },
-                )
-                Text(
-                    "Choose the correct Paybill tariff. For cash withdrawals, use Transfer into a Cash account so the cash itself is not counted as spending.",
-                    fontSize = 11.sp,
-                    color = Muted,
-                )
-            }
-            Field("Note · optional", note, { note = it.take(1000) })
-            ToggleRow(
-                "Cleared",
-                "This transaction matches your account statement.",
-                cleared,
-                { cleared = it },
-            )
-            if (error != null)
-                Text(
-                    error!!,
-                    color = ErrorColor,
-                    fontSize = 12.sp,
-                    modifier = Modifier.testTag("form-error"),
-                )
-            PrimaryButton(
-                if (busy) "Saving…" else if (isNew) "Add transaction" else "Save changes",
-                {
-                    if (busy) return@PrimaryButton
-                    error = null
-                    busy = true
-                    scope.launch {
-                        try {
-                            try {
-                                val next =
-                                    Entry(
-                                        draftId,
-                                        title.trim(),
-                                        parseAmount(amount),
-                                        type,
-                                        category,
-                                        date,
-                                        account,
-                                        if (type == "transfer") destination else null,
-                                        if (type == "expense")
-                                            splitCategories.mapIndexed { i, c ->
-                                                Split(c, parseAmount(splitAmounts[i]))
-                                            }
-                                        else emptyList(),
-                                        cleared,
-                                        note,
-                                        if (!feeEnabled) null
-                                        else if (feeAutomatic && quote != null)
-                                            quote.copy(confirmed = feeConfirmed)
-                                        else if (
-                                            entry?.fee != null &&
-                                                entry.amount == parseAmount(amount) &&
-                                                entry.fee.kind == feeKind &&
-                                                entry.fee.amount == zeroOrAmount(feeInput)
-                                        )
-                                            entry.fee.copy(confirmed = feeConfirmed)
-                                        else
-                                            manualFee(
-                                                zeroOrAmount(feeInput),
-                                                feeKind,
-                                                parseAmount(amount),
-                                                feeConfirmed,
-                                            ),
-                                    )
-                                validate(ledger.copy(transactions = listOf(next)))
-                                onSave(next)
-                                completed.value = true
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error =
-                                    if (e is IllegalArgumentException) e.message
-                                    else
-                                        "Could not save this transaction. Your saved data is unchanged."
-                                return@launch
-                            }
-                            focus.clearFocus()
-                            finishSheet({ sheetState.hide() }, onDismiss)
-                        } finally {
-                            busy = false
+            if (type != "transfer")
+                ChipGroup("Category") {
+                    categories.forEach { c ->
+                        FilterChip(
+                            category == c,
+                            { category = c },
+                            { Text(c, fontSize = 13.sp, maxLines = 1) },
+                            Modifier.semantics { contentDescription = "Category $c" },
+                            enabled = !busy,
+                            leadingIcon = { Icon(categoryIcon(c), null, Modifier.size(16.dp), categoryColor(c)) },
+                        )
+                    }
+                }
+            val accounts = ledger.accounts.filter { !it.archived || it.id == account || it.id == destination }
+            if (accounts.size > 1 || type == "transfer") {
+                ChipGroup(if (type == "transfer") "From" else "Account") {
+                    accounts.forEach { a ->
+                        FilterChip(account == a.id, { account = a.id }, { Text(a.name, fontSize = 13.sp) }, enabled = !busy)
+                    }
+                }
+                if (type == "transfer")
+                    ChipGroup("To") {
+                        accounts.filter { it.id != account }.forEach { a ->
+                            FilterChip(destination == a.id, { destination = a.id }, { Text(a.name, fontSize = 13.sp) }, enabled = !busy)
                         }
                     }
-                },
+            }
+            ChipGroup("Date") {
+                val todayText = today().toString()
+                val yesterday = today().minus(1, DateTimeUnit.DAY).toString()
+                FilterChip(date == todayText, { date = todayText }, { Text("Today", fontSize = 13.sp) }, enabled = !busy)
+                FilterChip(date == yesterday, { date = yesterday }, { Text("Yesterday", fontSize = 13.sp) }, enabled = !busy)
+                FilterChip(
+                    date != todayText && date != yesterday,
+                    {
+                        focus.clearFocus()
+                        calendar = true
+                    },
+                    { Text(if (date != todayText && date != yesterday && validDate(date)) friendlyDate(date) else "Pick date", fontSize = 13.sp) },
+                    Modifier.testTag("entry-date"),
+                    enabled = !busy,
+                    leadingIcon = { Icon(Icons.Outlined.Calendar, null, Modifier.size(16.dp)) },
+                )
+            }
+            // Fee card: always visible for M-Pesa users, collapsed to one line when off.
+            if (ledger.currency == "KES" || feeEnabled)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CardHigh)
+                        .border(1.dp, if (feeEnabled) Orange.copy(alpha = .35f) else Hairline, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Icons.Outlined.ReceiptLong, Orange, 34.dp, 17.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Transaction fee", fontSize = 14.sp)
+                            Text(
+                                if (!feeEnabled) "Off"
+                                else
+                                    runCatching { zeroOrAmount(feeInput) }.getOrNull()?.let {
+                                        (if (it == 0L) "Free" else money(it, ledger.currency)) + " · " + feeKind + if (feeAutomatic && quote != null) " · auto" else ""
+                                    } ?: "Enter the fee charged",
+                                fontSize = 12.sp,
+                                color = if (feeEnabled) Orange else Muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Switch(feeEnabled, { feeEnabled = it; feeTouched = true }, modifier = Modifier.testTag("toggle-Track transaction fee"))
+                    }
+                    AnimatedVisibility(feeEnabled) {
+                        Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val shown = (listOf("Send to M-Pesa", "Paybill · I pay", "Buy Goods till", "Pochi la Biashara", "Agent withdrawal", "Receive money") + feeKind).distinct()
+                                shown.forEach { k ->
+                                    FilterChip(feeKind == k, { feeKind = k }, { Text(k, fontSize = 12.sp) })
+                                }
+                            }
+                            ChoiceField("Fee type", feeKind, feeKinds, { feeKind = it })
+                            if (feeAutomatic && quote == null)
+                                Text(
+                                    "No rate for this type and amount. Enter the fee from your M-Pesa message.",
+                                    fontSize = 12.sp,
+                                    color = Orange,
+                                )
+                            Field(
+                                "Fee charged · 0 if free",
+                                feeInput,
+                                {
+                                    feeInput = it.take(32)
+                                    feeAutomatic = false
+                                    feeConfirmed = true
+                                },
+                            )
+                            if (!feeAutomatic && ledger.currency == "KES")
+                                TextButton({ feeAutomatic = true }, contentPadding = PaddingValues(0.dp)) {
+                                    Text("Use my fee rates again", fontSize = 13.sp)
+                                }
+                            ToggleRow(
+                                "Fee confirmed",
+                                "Matches the charge on my M-Pesa message or statement.",
+                                feeConfirmed,
+                                { feeConfirmed = it },
+                            )
+                        }
+                    }
+                }
+            // More details
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { details = !details }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("More details", Modifier.weight(1f), fontSize = 14.sp, color = Muted)
+                val rotation by animateFloatAsState(if (details) 180f else 0f, label = "Details chevron")
+                Icon(Icons.Outlined.ExpandMore, if (details) "Hide details" else "Show details", Modifier.size(18.dp).graphicsLayer { rotationZ = rotation }, Muted)
+            }
+            AnimatedVisibility(details) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Field("Note · optional", note, { note = it.take(1000) })
+                    ToggleRow("Cleared", "This transaction matches your account statement.", cleared, { cleared = it })
+                    if (type == "expense") {
+                        splitCategories.forEachIndexed { i, c ->
+                            SurfaceCard(color = CardHigh, padding = PaddingValues(12.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ChoiceField(
+                                        "Split ${i + 1} category",
+                                        c,
+                                        (categories + c).distinct(),
+                                        { v -> splitCategories = ArrayList(splitCategories).also { it[i] = v } },
+                                    )
+                                    Field(
+                                        "Split ${i + 1} amount",
+                                        splitAmounts[i],
+                                        { v -> splitAmounts = ArrayList(splitAmounts).also { it[i] = v.take(32) } },
+                                    )
+                                    TextButton({
+                                        splitCategories = ArrayList(splitCategories).also { it.removeAt(i) }
+                                        splitAmounts = ArrayList(splitAmounts).also { it.removeAt(i) }
+                                    }) {
+                                        Text("Remove split", color = ExpenseRed)
+                                    }
+                                }
+                            }
+                        }
+                        SecondaryButton(
+                            "Add category split",
+                            {
+                                if (splitCategories.size < 30) {
+                                    splitCategories = ArrayList(splitCategories + category)
+                                    splitAmounts = ArrayList(splitAmounts + "")
+                                }
+                            },
+                            Modifier.fillMaxWidth(),
+                            icon = Icons.Outlined.Split,
+                        )
+                        if (splitCategories.isNotEmpty())
+                            Text("Split amounts must add up to the amount above.", fontSize = 12.sp, color = Muted)
+                    }
+                }
+            }
+            if (entry != null && !isNew)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton("Duplicate", { onDuplicate(entry) }, Modifier.weight(1f), icon = Icons.Outlined.ContentCopy)
+                    SecondaryButton("Template", { onTemplate(entry) }, Modifier.weight(1f), icon = Icons.Outlined.Bookmark)
+                    SecondaryButton("Delete", onDelete, Modifier.weight(1f), enabled = !busy, icon = Icons.Outlined.DeleteOutline, tint = ExpenseRed)
+                }
+        }
+        // Pinned footer
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 18.dp)) {
+            AnimatedVisibility(error != null) {
+                Text(
+                    error.orEmpty(),
+                    color = ErrorColor,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 10.dp).testTag("form-error"),
+                )
+            }
+            PrimaryButton(
+                if (busy) "Saving…" else if (isNew) "Add transaction" else "Save changes",
+                ::save,
                 enabled = !busy,
                 modifier = Modifier.testTag("save-entry"),
             )
-            if (entry != null && !isNew) {
-                Row {
-                    TextButton({ onDuplicate(entry) }) { Text("Duplicate") }
-                    TextButton({ onTemplate(entry) }) { Text("Save as template") }
-                }
-                TextButton(onDelete, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(17.dp), tint = Orange)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Delete transaction", color = ExpenseRed, fontSize = 12.sp)
-                }
-            }
         }
     }
     if (calculator)
@@ -756,6 +813,18 @@ fun BudgetSheet(
                 enabled = !busy,
                 modifier = Modifier.testTag("save-budgets"),
             )
+        }
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChipGroup(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, fontSize = 12.sp, color = Muted, modifier = Modifier.padding(start = 4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            content()
         }
     }
 }

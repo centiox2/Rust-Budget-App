@@ -84,7 +84,7 @@ class AppFlowTest {
                         .top
             )
         }
-        compose.onNodeWithContentDescription("Transactions").performClick()
+        compose.onNodeWithContentDescription("Activity").performClick()
         compose.onNodeWithTag("transaction-list").performTouchInput { swipeUp() }
         compose.onNodeWithTag("transaction-list").performScrollToNode(hasText("Monthly salary"))
         assertAboveNavigation(compose.onNodeWithText("Monthly salary"))
@@ -94,24 +94,25 @@ class AppFlowTest {
         compose.onNodeWithText("Utilities").performScrollTo()
         assertAboveNavigation(compose.onNodeWithText("Utilities"))
         screenshot("android-scroll-budgets.png")
-        compose.onNodeWithContentDescription("Analytics").performClick()
+        compose.onNodeWithContentDescription("Insights").performClick()
         compose.onNodeWithTag("analytics-scroll").performTouchInput { swipeUp() }
-        compose.onNodeWithText("Internet bill").performScrollTo()
-        assertAboveNavigation(compose.onNodeWithText("Internet bill"))
+        compose.onNodeWithTag("analytics-recent").performScrollTo()
+        compose.onNodeWithText("Largest expenses").assertIsDisplayed()
         screenshot("android-scroll-insights.png")
-        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithContentDescription("More").performClick()
         compose.onNodeWithTag("settings-scroll").performTouchInput { swipeUp() }
         compose.onNodeWithTag("settings-footer").performScrollTo()
         assertAboveNavigation(compose.onNodeWithTag("settings-footer"))
         screenshot("android-scroll-settings.png")
-        compose
-            .onNodeWithTag("settings-name")
-            .performScrollTo()
-            .performTextReplacement("Updated profile")
+        compose.onNodeWithTag("settings-profile").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-name").performTextReplacement("Updated profile")
         Espresso.closeSoftKeyboard()
         compose.waitForIdle()
         compose.onNodeWithText("Save preferences").performScrollTo().performClick()
-        compose.onNodeWithText("Make it yours.").performScrollTo().assertIsDisplayed()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithTag("settings-name").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Appearance").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Home").performClick()
         compose.waitUntil(15000) {
             compose.onAllNodesWithText("Updated profile").fetchSemanticsNodes().isNotEmpty()
@@ -136,7 +137,8 @@ class AppFlowTest {
         compose.waitUntil(15000) {
             compose.onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Appearance").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Ocean background").performScrollTo().performClick()
         compose.waitUntil(15000) {
             compose
@@ -174,6 +176,8 @@ class AppFlowTest {
         screenshot("android-welcome.png")
         compose.onNodeWithTag("start").performScrollTo().performClick()
         compose.onNodeWithTag("profile-name").performTextInput("Alex Morgan")
+        Espresso.closeSoftKeyboard()
+        compose.onNodeWithContentDescription("Currency USD").performScrollTo().performClick()
         compose.onNodeWithTag("sample-data").performClick()
         // Let Android finish the IME layout change before targeting the setup button.
         Espresso.closeSoftKeyboard()
@@ -194,7 +198,7 @@ class AppFlowTest {
         compose.onNodeWithTag("entry-title").performTextInput("Native test purchase")
         Espresso.closeSoftKeyboard()
         compose.waitForIdle()
-        compose.onNodeWithTag("save-entry").performScrollTo().performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithTag("form-error").fetchSemanticsNodes().isNotEmpty()
         }
@@ -202,7 +206,7 @@ class AppFlowTest {
         compose.onNodeWithTag("entry-amount").performTextReplacement("49.99")
         Espresso.closeSoftKeyboard()
         compose.waitForIdle()
-        compose.onNodeWithTag("save-entry").performScrollTo().performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithTag("save-entry").fetchSemanticsNodes().isEmpty()
         }
@@ -221,14 +225,14 @@ class AppFlowTest {
         compose
             .onNodeWithTag("total-balance")
             .assertTextEquals(money(initial.balance - 4999, "USD"))
-        compose.onNodeWithContentDescription("Analytics").performClick()
+        compose.onNodeWithContentDescription("Insights").performClick()
         compose
             .onNodeWithTag("analytics-total")
             .assertTextEquals(money(initial.spent + 4999, "USD"))
         screenshot("android-analytics.png")
         compose.onNodeWithContentDescription("Budgets").performClick()
         screenshot("android-budgets.png")
-        compose.onNodeWithText("Set limits").performClick()
+        compose.onNodeWithText("Edit limits").performClick()
         compose.onNodeWithTag("budget-Groceries").performTextReplacement("100")
         Espresso.closeSoftKeyboard()
         compose.waitForIdle()
@@ -236,12 +240,18 @@ class AppFlowTest {
         compose.waitUntil(10000) {
             compose.onAllNodesWithTag("save-budgets").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithText("$50.75 over limit").assertExists()
-        compose.onNodeWithContentDescription("Transactions").performClick()
+        val groceries = initial.byCategory["Groceries"] ?: 0L
+        compose
+            .onNodeWithTag("budget-spent-Groceries", useUnmergedTree = true)
+            .assertTextEquals("${money(groceries, "USD")} of $100.00")
+        compose.onNodeWithContentDescription("Activity").performClick()
         compose.onNodeWithTag("transaction-search").performTextInput("Native test purchase")
         compose.onAllNodesWithText("Native test purchase").onLast().performClick()
-        compose.onNodeWithText("Delete transaction").performScrollTo().performClick()
-        compose.onNodeWithText("Delete", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Delete").performScrollTo().performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("Delete this transaction?").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Delete").onLast().performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithTag("save-entry").fetchSemanticsNodes().isEmpty()
         }

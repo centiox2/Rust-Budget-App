@@ -1,10 +1,16 @@
 # Verdant Budget — Kotlin Multiplatform
 
-A native Compose Multiplatform budget app, rebuilt entirely in Kotlin. Shared screens, financial calculations, validation, and repository code run on Android and desktop JVM. Android and desktop have thin platform-specific entry points for private storage and native file pickers. There is no Rust, Tauri, JavaScript, or WebView runtime in this implementation.
+A private, offline budgeting app for Android, written in Kotlin with Compose Multiplatform. It is built for M-Pesa users: confirmation messages are recorded automatically, with the exact transaction cost Safaricom charges.
 
-The visual direction follows the supplied reference with dark surfaces, forest-green accents, gold coin artwork, Poppins typography, circular actions, and clear financial summaries. All pages share Home's visual structure: a restrained liquid header above solid near-black content. Activity uses open transaction rows, Budgets uses category progress rows, Insights has a single spending chart and category breakdown, and Settings uses flat sections. Settings provides six presets, a custom hex/RGB picker, live previews, and a saved animation toggle. All controls, navigation, dialogs, sheets, icons, and the calendar are custom Compose Foundation implementations; Material 3 and Material icon dependencies have been removed.
+Version 4 is a full redesign: a dark, card-based interface with a single accent color, five clear tabs (Home, Activity, Budgets, Insights, More), a floating add button, and spring-based motion throughout.
 
 ## Features
+
+### M-Pesa
+- **Automatic recording from SMS (Android).** Turn on *More › Transaction fees › SMS import*. Send Money, Paybill, Buy Goods, Pochi la Biashara, agent withdrawals, cash deposits, airtime, money received, and M-Shwari transfers are added from Safaricom's confirmation messages as they arrive, including the exact transaction cost. Each M-Pesa code is recorded once; deleted records are not re-added. An inbox scan on launch catches anything missed.
+- **M-Shwari** moves are recorded as transfers between an M-Shwari savings account and M-Pesa, so they never count as income or spending.
+- **Editable fee rates.** *More › Transaction fees › Fee rates* lists the current Safaricom bands for each transaction type. Edit any band when tariffs change; past records keep the fee they were saved with.
+- Categories are guessed from the payee (KPLC → Utilities, Naivas → Groceries, …) and learned from your corrections.
 
 - Income, expenses, split categories, notes, cleared status, duplicate entries, templates, calculator, date shortcuts, and resumable drafts.
 - Cash, M-Pesa, bank, and savings accounts with opening balances, transfers, archive, and reconciliation.
@@ -32,9 +38,8 @@ See [custom interface](docs/design-system.md) and [liquid background](docs/liqui
 | --- | --- |
 | `shared` | Kotlin Multiplatform Android library + desktop JVM target; shared Compose UI, model, calculations, serialization, repository, common tests, and rendered UI tests |
 | `androidApp` | Android launcher, lifecycle, atomic private storage, native document pickers, and instrumented UI tests |
-| `desktopApp` | Desktop JVM launcher, local storage, and native file dialogs |
 
-Android and desktop are implemented targets. iOS is not included in this build.
+Android is the only shipped target. The shared module's JVM target is used only to run model tests and render UI screenshots headlessly in CI.
 
 ## Build and run
 
@@ -42,7 +47,6 @@ Use JDK 17 and Android SDK 36. Open the root folder in Android Studio or Intelli
 
 ```sh
 ./gradlew :shared:desktopTest
-./gradlew :desktopApp:run
 ./gradlew :androidApp:assembleRelease
 ./gradlew :androidApp:lintRelease
 ./gradlew :androidApp:connectedDebugAndroidTest
@@ -58,6 +62,6 @@ The workflow runs shared model/repository tests, rendered Compose UI tests at 36
 
 Release builds use a stable private signing key stored in GitHub Actions encrypted secrets. A previously installed development build may have a different certificate; export a backup before uninstalling it. The Kotlin app uses its own storage file; restore a previous Verdant JSON backup through Settings if migrating from Tauri. Uninstalling removes private device data. Android requires API 26 or newer.
 
-The app requests no internet permission, and all fonts and artwork are bundled. See [artwork and font credits](docs/artwork.md).
+The app requests no internet permission, and all fonts and artwork are bundled. SMS permission is requested only when you turn on M-Pesa SMS import; messages are parsed on the device and never leave it. See [artwork and font credits](docs/artwork.md).
 
 See [release and signing instructions](docs/releasing.md) and [privacy and local data](docs/privacy.md). APK/AAB creation does not automatically publish the app to Google Play.

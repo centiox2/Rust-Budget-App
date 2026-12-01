@@ -111,10 +111,11 @@ class FeatureUiTest {
                         reducedMotion = true,
                     )
                 )
+            var page by mutableStateOf("Accounts")
             setContent {
                 VerdantTheme(ledger) {
                     PlanningScreen(
-                        "Accounts",
+                        page,
                         ledger,
                         { ledger = validate(it(ledger)) },
                         {},
@@ -134,20 +135,20 @@ class FeatureUiTest {
             waitUntil(timeoutMillis = 10000) { ledger.accounts.size == 2 }
             onNodeWithText("Cash wallet").assertExists()
             save("feature-accounts-360.png")
-            onNodeWithText("Categories", useUnmergedTree = true).performClick()
+            page = "Categories"
             onNodeWithText("Add category").performClick()
             onNodeWithTag("field-Category name").performTextInput("Family support")
             onNodeWithText("Save", useUnmergedTree = true).performScrollTo().performClick()
             waitUntil(timeoutMillis = 10000) { "Family support" in ledger.activeCategories() }
             onNodeWithText("Family support").performScrollTo().assertIsDisplayed()
-            onNodeWithText("Goals", useUnmergedTree = true).performScrollTo().performClick()
+            page = "Goals"
             onNodeWithText("Create savings goal").performClick()
             save("feature-goal-editor-360.png")
             onNodeWithTag("field-Goal name").performTextInput("Emergency fund")
             onNodeWithTag("field-Target amount").performTextInput("20000")
             onNodeWithText("Save", useUnmergedTree = true).performScrollTo().performClick()
             waitUntil(timeoutMillis = 10000) { ledger.goals.isNotEmpty() }
-            onNodeWithText("Add contribution", useUnmergedTree = true)
+            onNodeWithText("Add money", useUnmergedTree = true)
                 .performScrollTo()
                 .performClick()
             onNodeWithTag("field-Contribution amount").performTextInput("2500")
@@ -204,7 +205,7 @@ class FeatureUiTest {
             onNodeWithTag("entry-title").performTextInput("Family payment")
             onNodeWithTag("toggle-Fee confirmed").performScrollTo().performClick()
             save("feature-mpesa-entry-393.png")
-            onNodeWithTag("save-entry").performScrollTo().performClick()
+            onNodeWithTag("save-entry").performClick()
             waitUntil(timeoutMillis = 10000) { saved != null }
             assertEquals(1300, saved!!.fee!!.amount)
             assertTrue(saved!!.fee!!.confirmed)
@@ -246,10 +247,8 @@ class FeatureUiTest {
                 }
             }
             onNodeWithText("Custom category 30").performScrollTo().assertIsDisplayed()
-            onNodeWithText("Accounts", useUnmergedTree = true).performClick()
-            onNodeWithText("Add account").assertIsDisplayed()
-            onNodeWithText("Tools", useUnmergedTree = true).performScrollTo().performClick()
-            onNodeWithText("Quick-entry widget").performScrollTo()
-            save("feature-tools-bottom-360.png")
+            // The header stays pinned while long pages scroll.
+            onNodeWithContentDescription("Close tools").assertIsDisplayed()
+            save("feature-categories-bottom-360.png")
         }
 }

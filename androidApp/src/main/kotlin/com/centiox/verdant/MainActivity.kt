@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class BudgetViewModel(private val app: Application) : AndroidViewModel(app) {
-    val repository = BudgetRepository(AndroidBudgetStorage(app))
+    val repository = Ledger.repository(app)
     private val stagedExport = AndroidBudgetStorage(app, "verdant-export.vdb", false)
     private val imported = MutableStateFlow<String?>(null)
     val importedBackup = imported.asStateFlow()
@@ -139,7 +139,7 @@ class MainActivity : FragmentActivity() {
         tools =
             intent.getStringExtra("openTools")?.takeIf {
                 it in
-                    listOf("Alerts", "Accounts", "Categories", "Payments", "Goals", "Fees", "Tools")
+                    planningTitles.keys
             }
     }
 
@@ -217,6 +217,18 @@ class MainActivity : FragmentActivity() {
                 }
             val permission =
                 rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            var smsCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+            val smsPermission =
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+                    val granted = result.values.all { it }
+                    smsCallback?.invoke(granted)
+                    smsCallback = null
+                    if (granted && android.os.Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                    )
+                        permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
             val platform = remember {
                 PlatformServices(
                     supportsLock = true,
@@ -250,6 +262,26 @@ class MainActivity : FragmentActivity() {
                     },
                     pinWidget = { QuickEntryWidget.pin(this) },
                     saveDraft = model::saveDraft,
+                    smsSupported = true,
+                    requestSmsAccess = { done ->
+                        if (MpesaSync.hasPermission(this)) done(true)
+                        else {
+                            smsCallback = done
+                            smsPermission.launch(
+                                arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS)
+                            )
+                        }
+                    },
+                    scanMpesaInbox = {
+                        val added = MpesaSync.scanInbox(application)
+                        if (added.isNotEmpty())
+                            Toast.makeText(
+                                    this,
+                                    describeImport(added, model.repository.data.value.currency),
+                                    Toast.LENGTH_LONG,
+                                )
+                                .show()
+                    },
                     openNotificationSettings = {
                         startActivity(
                             Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)

@@ -66,7 +66,7 @@ class FeatureFlowTest {
         compose.onNodeWithTag("entry-amount").performTextInput("1000")
         compose.onNodeWithTag("entry-title").performTextInput("Native M-Pesa payment")
         compose.onNodeWithTag("toggle-Fee confirmed").performScrollTo().performClick()
-        compose.onNodeWithTag("save-entry").performScrollTo().performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.waitUntil(15000) {
             compose.onAllNodesWithTag("entry-amount").fetchSemanticsNodes().isEmpty()
         }

@@ -73,7 +73,8 @@ class BackupFlowTest {
         compose.waitUntil(15000) {
             compose.onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Backup & restore").performScrollTo().performClick()
         compose.onNodeWithText("Export backup").performScrollTo().performClick()
         var exported: BudgetData? = null
         compose.waitUntil(15000) {
@@ -84,12 +85,16 @@ class BackupFlowTest {
                             .bufferedReader()
                             .use { it.readText() }
                     exported = decodeBackup(text)
-                    exported!!.transactions.size == 9
+                    exported!!.transactions.size == sampleData("Backup owner", "KES").transactions.size
                 }
                 .getOrDefault(false)
         }
         Assert.assertEquals("Backup owner", exported!!.name)
         Espresso.closeSoftKeyboard()
+        compose.onNodeWithContentDescription("Close tools").performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText("Reset all data").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Reset all data").performScrollTo().performSemanticsAction(
             SemanticsActions.OnClick
         ) {
@@ -123,6 +128,6 @@ class BackupFlowTest {
         }
         compose
             .onNodeWithTag("total-balance")
-            .assertTextEquals(money(totals(exported!!, currentMonth()).balance, "USD"))
+            .assertTextEquals(money(totals(exported!!, currentMonth()).balance, exported!!.currency))
     }
 }

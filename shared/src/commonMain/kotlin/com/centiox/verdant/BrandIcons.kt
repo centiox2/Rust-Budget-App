@@ -101,5 +101,26 @@ object Icons {
                 "M3 9H21V21H3ZM3 9L2 4L20 1L21 6ZM6 4L9 8M13 3L16 7M10 13L16 16L10 19Z",
             )
         val MoreHoriz = strokeIcon("Other", "M5 12H5.01M12 12H12.01M19 12H19.01")
+        val SwapHoriz = strokeIcon("Transfer", "M4 8H19M15 4L19 8L15 12M20 16H5M9 12L5 16L9 20")
+        val Tag = strokeIcon("Category", "M3 12V4H11L21 14L14 21ZM7.5 7.5H7.51")
+        val Visibility =
+            strokeIcon("Show", "M2 12C5 6 9 4 12 4C15 4 19 6 22 12C19 18 15 20 12 20C9 20 5 18 2 12ZM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6")
+        val VisibilityOff =
+            strokeIcon("Hide", "M3 3L21 21M10.6 5.1A10 10 0 0 1 12 5C15 5 19 7 22 12C21.3 13.4 20.5 14.5 19.6 15.5M6.6 6.6C4.8 7.8 3.2 9.6 2 12C5 18 9 19 12 19C13.7 19 15.4 18.5 17 17.4M9.9 9.9a3 3 0 0 0 4.2 4.2")
+        val Target =
+            strokeIcon("Goal", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0 -10M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0 -2")
+        val Repeat = strokeIcon("Scheduled", "M4 11V9a3 3 0 0 1 3 -3H20M17 3L20 6L17 9M20 13V15a3 3 0 0 1 -3 3H4M7 21L4 18L7 15")
+        val Shield = strokeIcon("Privacy", "M12 3L20 6V12C20 16.5 16.5 19.5 12 21C7.5 19.5 4 16.5 4 12V6ZM9 12L11 14L15 10")
+        val Cloud = strokeIcon("Backup", "M7 18H17a4 4 0 0 0 0.5 -8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9ZM12 11V16M9.5 13.5L12 11L14.5 13.5")
+        val Person = strokeIcon("Profile", "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0 -8M4 21C4 17 7.5 15 12 15C16.5 15 20 17 20 21")
+        val History = strokeIcon("History", "M3 12a9 9 0 1 0 3 -6.7M3 4V9H8M12 7V12L15 14")
+        val Bookmark = strokeIcon("Template", "M6 3H18V21L12 17L6 21Z")
+        val Filter = strokeIcon("Filter", "M3 5H21L14 13V20L10 18V13Z")
+        val Bank = strokeIcon("Accounts", "M3 9L12 4L21 9M5 10V18M10 10V18M14 10V18M19 10V18M3 21H21")
+        val Calendar = strokeIcon("Date", "M5 5H19a2 2 0 0 1 2 2V20H3V7a2 2 0 0 1 2 -2ZM7 3V7M17 3V7M3 10H21")
+        val Note = strokeIcon("Note", "M5 3H15L19 7V21H5ZM9 12H15M9 16H13")
+        val Sparkle = strokeIcon("Sparkle", "M12 3L13.8 10.2L21 12L13.8 13.8L12 21L10.2 13.8L3 12L10.2 10.2Z")
+        val Calculate = strokeIcon("Calculator", "M6 3H18V21H6ZM9 7H15M9 11H9.01M12 11H12.01M15 11H15.01M9 14H9.01M12 14H12.01M15 14H15.01M9 17H9.01M12 17H15")
+        val Split = strokeIcon("Split", "M12 21V13L5 6M5 11V6H10M12 13L19 6M14 6H19V11")
     }
 }

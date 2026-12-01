@@ -11,6 +11,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -24,6 +26,11 @@ class PlatformServices(
     val pinWidget: (() -> Unit)? = null,
     val saveDraft: ((EntryDraft?) -> Unit)? = null,
     val openNotificationSettings: (() -> Unit)? = null,
+    /** True on Android, where M-Pesa confirmations can be read from SMS. */
+    val smsSupported: Boolean = false,
+    val requestSmsAccess: ((Boolean) -> Unit) -> Unit = { it(false) },
+    /** Reads the inbox and records any new M-Pesa messages. */
+    val scanMpesaInbox: (suspend () -> Unit)? = null,
 )
 
 @Composable
@@ -33,17 +40,19 @@ fun ToolRow(
     action: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    Column(
-        Modifier.fillMaxWidth()
-            .then(if (action != null) Modifier.clickable(onClick = action) else Modifier)
-            .padding(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text(description, fontSize = 12.sp, color = Muted)
-        content()
+    SurfaceCard(onClick = action, padding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                if (description.isNotEmpty()) Text(description, fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+            }
+            if (action != null) Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Subtle)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(2.dp))
+            content()
+        }
     }
-    HorizontalDivider(thickness = .5.dp)
 }
 
 @Composable
@@ -65,8 +74,8 @@ fun ToggleRow(label: String, detail: String, value: Boolean, change: (Boolean) -
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 13.sp)
-            Text(detail, fontSize = 11.sp, color = Muted)
+            Text(label, fontSize = 14.sp)
+            Text(detail, fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
         }
         Switch(value, change, modifier = Modifier.testTag("toggle-$label"))
     }
@@ -133,6 +142,24 @@ fun Editor(
     }
 }
 
+val planningTitles =
+    mapOf(
+        "Alerts" to "Alerts",
+        "Accounts" to "Accounts",
+        "Categories" to "Categories",
+        "Payments" to "Bills & recurring",
+        "Goals" to "Savings goals",
+        "Fees" to "Transaction fees",
+        "FeeRates" to "M-Pesa fee rates",
+        "Sms" to "M-Pesa SMS",
+        "Data" to "Backup & restore",
+        "Tools" to "Backup & restore",
+        "Appearance" to "Appearance",
+        "Templates" to "Templates",
+        "Deleted" to "Recently deleted",
+    )
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlanningScreen(
     initial: String,
@@ -145,8 +172,11 @@ fun PlanningScreen(
     onProtectedExport: () -> Unit,
     onRestore: () -> Unit,
     platform: PlatformServices,
+    onBackup: () -> Unit = { onExport(encodeBackup(data)) },
+    onMessage: (String) -> Unit = {},
 ) {
-    var tab by rememberSaveable(initial) { mutableStateOf(initial) }
+    val start = if (initial == "Tools") "Data" else initial
+    var tab by rememberSaveable(start) { mutableStateOf(start) }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var entity by rememberSaveable { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -166,112 +196,93 @@ fun PlanningScreen(
         entity = id
         editor = kind
     }
+    fun back() = if (tab != start) tab = start else onClose()
     val contentScroll = rememberSaveable(tab, saver = ScrollState.Saver) { ScrollState(0) }
     Column(
         Modifier.fillMaxSize()
-            .background(HomeBackground)
+            .background(Canvas)
             .pointerInput(Unit) { detectTapGestures {} }
             .testTag("planning-screen")
     ) {
-        Box(Modifier.fillMaxWidth()) {
-            LiquidBackground(
-                data.backgroundColor,
-                data.animateBackground,
-                Modifier.matchParentSize(),
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoundAction(Icons.Outlined.ArrowBack, "Close tools", onClose)
-                Text(
-                    tab,
-                    Modifier.weight(1f).padding(start = 16.dp),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("Alerts", "Accounts", "Categories", "Payments", "Goals", "Fees", "Tools")
-                .forEach { label ->
-                    val bring = remember { BringIntoViewRequester() }
-                    LaunchedEffect(tab == label) {
-                        if (tab == label) {
-                            withFrameNanos {}
-                            bring.bringIntoView()
-                        }
-                    }
-                    FilterChip(
-                        tab == label,
-                        { tab = label },
-                        { Text(label, fontSize = 12.sp) },
-                        Modifier.bringIntoViewRequester(bring),
-                    )
-                }
-        }
+        DetailHeader(planningTitles[tab] ?: tab, ::back, "Close tools")
         Column(
             Modifier.weight(1f)
                 .verticalScroll(contentScroll)
-                .padding(horizontal = 21.dp)
-                .padding(bottom = 36.dp),
+                .padding(horizontal = 16.dp)
+                .padding(top = 4.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (message != null) {
-                Text(message!!, color = ErrorColor, fontSize = 12.sp)
-                TextButton({ message = null }) { Text("Dismiss") }
-            }
+            if (message != null)
+                SurfaceCard(color = ExpenseRed.copy(alpha = .1f)) {
+                    Text(message!!, color = ErrorColor, fontSize = 13.sp)
+                    TextButton({ message = null }) { Text("Dismiss") }
+                }
             when (tab) {
                 "Alerts" -> {
-                    Text("Your attention, where it matters.", fontSize = 18.sp)
-                    if (data.alerts().isEmpty())
-                        EmptyState("All clear", "There are no budget or payment alerts right now.")
-                    data.alerts().forEach { (title, detail) -> ToolRow(title, detail) }
-                    TextButton({ tab = "Payments" }) { Text("View scheduled payments") }
+                    val alerts = data.alerts()
+                    if (alerts.isEmpty())
+                        SurfaceCard { EmptyState("All clear", "There are no budget or payment alerts right now.", Icons.Outlined.Check) }
+                    alerts.forEach { (title, detail) ->
+                        SurfaceCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                IconBadge(Icons.Outlined.NotificationsNone, if ("over" in title) ExpenseRed else Orange)
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(detail, fontSize = 12.sp, color = Muted)
+                                }
+                            }
+                        }
+                    }
+                    SecondaryButton("View bills & recurring", { tab = "Payments" }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Repeat)
                 }
                 "Accounts" -> {
-                    PrimaryButton("Add account", { edit("account") })
-                    TextButton({
-                        onNew(
-                            Entry(
-                                title = "Transfer",
-                                amount = 0,
-                                type = "transfer",
-                                category = "Other",
-                                date = today().toString(),
+                    val active = data.accounts.filter { !it.archived }
+                    SurfaceCard {
+                        Text("Net worth across accounts", fontSize = 12.sp, color = Muted)
+                        AmountText(displayMoney(data.accounts.sumOf { data.accountBalance(it.id) }, data.currency), Modifier.fillMaxWidth(), fontSize = 28.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PrimaryButton("Add account", { edit("account") }, Modifier.weight(1f), icon = Icons.Outlined.Add)
+                            SecondaryButton(
+                                "Transfer",
+                                {
+                                    onNew(Entry(title = "Transfer", amount = 0, type = "transfer", category = "Other", date = today().toString()))
+                                },
+                                Modifier.weight(1f),
+                                enabled = active.size > 1,
+                                icon = Icons.Outlined.SwapHoriz,
                             )
-                        )
-                    }) {
-                        Text("Transfer between accounts")
+                        }
                     }
-                    data.accounts.forEach { account ->
-                        ToolRow(
-                            account.name + if (account.archived) " · archived" else "",
-                            "${data.transactions.count { it.accountId == account.id || it.targetAccountId == account.id }} transactions",
-                        ) {
-                            AmountText(
-                                displayMoney(data.accountBalance(account.id), data.currency),
-                                fontSize = 23.sp,
-                            )
-                            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    data.accounts.sortedBy { it.archived }.forEach { account ->
+                        SurfaceCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                IconBadge(
+                                    when (account.kind) {
+                                        "Cash" -> Icons.Outlined.Payments
+                                        "M-Pesa" -> Icons.Outlined.SwapHoriz
+                                        "Savings" -> Icons.Outlined.Target
+                                        else -> Icons.Outlined.Bank
+                                    },
+                                    if (account.archived) Subtle else Lime,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(account.name + if (account.archived) " · archived" else "", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${account.kind} · ${data.transactions.count { it.accountId == account.id || it.targetAccountId == account.id }} transactions",
+                                        fontSize = 12.sp,
+                                        color = Muted,
+                                    )
+                                }
+                                AmountText(displayMoney(data.accountBalance(account.id), data.currency), Modifier.widthIn(max = 140.dp), fontSize = 16.sp)
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) {
                                 TextButton({ edit("account", account.id) }) { Text("Edit") }
                                 TextButton({ edit("reconcile", account.id) }) { Text("Reconcile") }
                                 TextButton({
                                     act {
                                         update { d ->
-                                            d.copy(
-                                                accounts =
-                                                    d.accounts.map {
-                                                        if (it.id == account.id)
-                                                            it.copy(archived = !it.archived)
-                                                        else it
-                                                    }
-                                            )
+                                            d.copy(accounts = d.accounts.map { if (it.id == account.id) it.copy(archived = !it.archived) else it })
                                         }
                                     }
                                 }) {
@@ -282,289 +293,235 @@ fun PlanningScreen(
                     }
                 }
                 "Categories" -> {
-                    PrimaryButton("Add category", { edit("category") })
-                    data.allCategories().forEach { name ->
-                        val setting = data.categorySettings.find { it.name == name }
-                        ToolRow(
-                            name + if (setting?.archived == true) " · archived" else "",
-                            "Used in ${data.transactions.count { e -> e.category == name || e.splits.any { it.category == name } }} transactions",
-                        ) {
-                            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                TextButton({ edit("category", name) }) { Text("Edit") }
-                                TextButton({
+                    PrimaryButton("Add category", { edit("category") }, icon = Icons.Outlined.Add)
+                    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                        data.allCategories().forEachIndexed { index, name ->
+                            if (index > 0) RowDivider()
+                            val setting = data.categorySettings.find { it.name == name }
+                            val archived = setting?.archived == true
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CategoryMark(name, 38.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(name + if (archived) " · archived" else "", fontSize = 14.sp, color = if (archived) Muted else TextPrimary)
+                                    Text(
+                                        "${data.transactions.count { e -> e.category == name || e.splits.any { it.category == name } }} transactions",
+                                        fontSize = 12.sp,
+                                        color = Muted,
+                                    )
+                                }
+                                IconButton({
                                     act {
                                         update { d ->
                                             val all =
                                                 d.allCategories()
-                                                    .map { c ->
-                                                        d.categorySettings.find { it.name == c }
-                                                            ?: CategorySetting(
-                                                                c,
-                                                                if (c in categories) c else "Other",
-                                                            )
-                                                    }
+                                                    .map { c -> d.categorySettings.find { it.name == c } ?: CategorySetting(c, if (c in categories) c else "Other") }
                                                     .toMutableList()
-                                            val index = all.indexOfFirst { it.name == name }
-                                            if (index > 0) {
-                                                val item = all.removeAt(index)
-                                                all.add(index - 1, item)
-                                            }
+                                            val i = all.indexOfFirst { it.name == name }
+                                            if (i > 0) all.add(i - 1, all.removeAt(i))
                                             d.copy(categorySettings = all)
                                         }
                                     }
-                                }) {
-                                    Text("Move up")
+                                }, Modifier.size(40.dp)) {
+                                    Icon(Icons.Outlined.ExpandMore, "Move $name up", Modifier.size(18.dp).graphicsLayer { rotationZ = 180f }, Muted)
                                 }
+                                TextButton({ edit("category", name) }) { Text("Edit") }
                                 TextButton({
                                     act {
                                         update { d ->
-                                            val old =
-                                                d.categorySettings.find { it.name == name }
-                                                    ?: CategorySetting(
-                                                        name,
-                                                        if (name in categories) name else "Other",
-                                                    )
-                                            d.copy(
-                                                categorySettings =
-                                                    d.categorySettings.filterNot {
-                                                        it.name == name
-                                                    } + old.copy(archived = !old.archived)
-                                            )
+                                            val old = d.categorySettings.find { it.name == name } ?: CategorySetting(name, if (name in categories) name else "Other")
+                                            d.copy(categorySettings = d.categorySettings.filterNot { it.name == name } + old.copy(archived = !old.archived))
                                         }
                                     }
                                 }) {
-                                    Text(if (setting?.archived == true) "Restore" else "Archive")
+                                    Text(if (archived) "Restore" else "Archive")
                                 }
                             }
                         }
                     }
                 }
                 "Payments" -> {
-                    PrimaryButton("Schedule payment or income", { edit("recurring") })
-                    Text("Upcoming calendar", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    PrimaryButton("Add bill or income", { edit("recurring") }, icon = Icons.Outlined.Add)
                     Text(
-                        "Scheduled items stay separate from your balance until you record them.",
+                        "Scheduled items don't change your balance until you mark them paid.",
+                        Modifier.padding(horizontal = 4.dp),
                         fontSize = 12.sp,
                         color = Muted,
                     )
-                    data.recurring
-                        .sortedBy { it.nextDate }
-                        .forEach { payment ->
-                            ToolRow(
-                                payment.title + if (!payment.active) " · paused" else "",
-                                "${friendlyDate(payment.nextDate)} · ${payment.frequency} · ${data.accountName(payment.accountId)}",
-                            ) {
+                    if (data.recurring.isEmpty())
+                        SurfaceCard { EmptyState("Plan the predictable", "Add your rent, subscriptions, salary, or another repeating payment.", Icons.Outlined.Repeat) }
+                    data.recurring.sortedBy { it.nextDate }.forEach { payment ->
+                        val due = payment.active && payment.nextDate <= today().toString()
+                        SurfaceCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                IconBadge(Icons.Outlined.Repeat, if (!payment.active) Subtle else if (payment.type == "income") IncomeGreen else categoryColor(payment.category))
+                                Column(Modifier.weight(1f)) {
+                                    Text(payment.title + if (!payment.active) " · paused" else "", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${dueLabel(payment.nextDate)} · ${payment.frequency}",
+                                        fontSize = 12.sp,
+                                        color = if (due) Orange else Muted,
+                                    )
+                                }
                                 AmountText(
                                     displayMoney(payment.amount, data.currency),
-                                    color =
-                                        if (payment.type == "income") IncomeGreen else ExpenseRed,
+                                    Modifier.widthIn(max = 130.dp),
+                                    fontSize = 15.sp,
+                                    color = if (payment.type == "income") IncomeGreen else TextPrimary,
                                 )
-                                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                    if (payment.active && payment.nextDate <= today().toString())
-                                        TextButton({
-                                            act { update { it.payScheduled(payment.id) } }
-                                        }) {
-                                            Text(
-                                                if (payment.type == "income") "Record received"
-                                                else "Mark paid"
-                                            )
-                                        }
-                                    TextButton({ edit("recurring", payment.id) }) { Text("Edit") }
-                                    TextButton({
-                                        act {
-                                            update { d ->
-                                                d.copy(
-                                                    recurring =
-                                                        d.recurring.map {
-                                                            if (it.id == payment.id)
-                                                                it.copy(active = !it.active)
-                                                            else it
-                                                        }
-                                                )
-                                            }
-                                        }
-                                    }) {
-                                        Text(if (payment.active) "Pause" else "Resume")
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) {
+                                if (due)
+                                    TextButton({ act { update { it.payScheduled(payment.id) } } }) {
+                                        Text(if (payment.type == "income") "Record received" else "Mark paid")
                                     }
+                                TextButton({ edit("recurring", payment.id) }) { Text("Edit") }
+                                TextButton({
+                                    act {
+                                        update { d -> d.copy(recurring = d.recurring.map { if (it.id == payment.id) it.copy(active = !it.active) else it }) }
+                                    }
+                                }) {
+                                    Text(if (payment.active) "Pause" else "Resume")
                                 }
                             }
                         }
-                    if (data.recurring.isEmpty())
-                        EmptyState(
-                            "Plan the predictable",
-                            "Add your rent, subscriptions, salary, or another repeating payment.",
-                        )
+                    }
                 }
                 "Goals" -> {
-                    PrimaryButton("Create savings goal", { edit("goal") })
+                    PrimaryButton("Create savings goal", { edit("goal") }, icon = Icons.Outlined.Add)
                     Text(
-                        "Goals track money you set aside. Contributions do not create expenses or move money between accounts.",
+                        "Goals track money you set aside. Contributions don't create expenses or move money between accounts.",
+                        Modifier.padding(horizontal = 4.dp),
                         fontSize = 12.sp,
                         color = Muted,
                     )
+                    if (data.goals.isEmpty())
+                        SurfaceCard { EmptyState("Save for what matters", "An emergency fund, a trip, a new phone — set a target and track it.", Icons.Outlined.Target) }
                     data.goals.forEach { goal ->
                         val saved = goal.contributions.sumOf { it.amount }
-                        ToolRow(
-                            goal.name,
-                            goal.dueDate?.let { "Target: ${friendlyDate(it)}" } ?: "No deadline",
-                        ) {
-                            AmountText(
-                                "${displayMoney(saved, data.currency)} / ${displayMoney(goal.target, data.currency)}",
-                                Modifier.fillMaxWidth(),
-                            )
-                            Progress(saved.toFloat() / goal.target)
-                            goal.dueDate?.let { due ->
-                                val remaining = (goal.target - saved).coerceAtLeast(0)
-                                val months =
-                                    ((daysBetween(today().toString(), due).coerceAtLeast(1) + 29) /
-                                            30)
-                                        .coerceAtLeast(1)
-                                Text(
-                                    if (due < today().toString() && remaining > 0)
-                                        "Deadline passed · ${displayMoney(remaining, data.currency)} remaining"
-                                    else
-                                        "${displayMoney((remaining + months - 1) / months, data.currency)} per month to reach the target",
-                                    fontSize = 11.sp,
-                                    color = Muted,
-                                )
-                            }
-                            Row {
-                                TextButton({ edit("contribute", goal.id) }) {
-                                    Text("Add contribution")
+                        SurfaceCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Ring(saved.toFloat() / goal.target, if (saved >= goal.target) IncomeGreen else Lime, Modifier.size(64.dp), 7.dp) {
+                                    Text("${(saved * 100 / goal.target).coerceAtMost(999)}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
+                                Column(Modifier.weight(1f)) {
+                                    Text(goal.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    AmountText("${displayMoney(saved, data.currency)} of ${displayMoney(goal.target, data.currency)}", Modifier.fillMaxWidth(), fontSize = 13.sp, weight = FontWeight.Normal, color = Muted)
+                                    goal.dueDate?.let { due ->
+                                        val remaining = (goal.target - saved).coerceAtLeast(0)
+                                        val months = ((daysBetween(today().toString(), due).coerceAtLeast(1) + 29) / 30).coerceAtLeast(1)
+                                        Text(
+                                            if (remaining == 0L) "Goal reached"
+                                            else if (due < today().toString()) "Deadline passed · ${displayMoney(remaining, data.currency)} to go"
+                                            else "${displayMoney((remaining + months - 1) / months, data.currency)}/month until ${friendlyDate(due)}",
+                                            fontSize = 12.sp,
+                                            color = if (remaining == 0L) IncomeGreen else Lime,
+                                        )
+                                    }
+                                }
+                            }
+                            Row(Modifier.padding(top = 6.dp)) {
+                                TextButton({ edit("contribute", goal.id) }) { Text("Add money") }
                                 TextButton({ edit("goal", goal.id) }) { Text("Edit goal") }
                             }
                             goal.contributions.takeLast(5).reversed().forEach { c ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        "${friendlyDate(c.date)} · ${displayMoney(c.amount, data.currency)}",
-                                        Modifier.weight(1f),
-                                        fontSize = 11.sp,
-                                    )
+                                    Text("${friendlyDate(c.date)} · ${displayMoney(c.amount, data.currency)}", Modifier.weight(1f), fontSize = 12.sp, color = Muted)
                                     TextButton({
                                         act {
                                             update { d ->
-                                                d.copy(
-                                                    goals =
-                                                        d.goals.map {
-                                                            if (it.id == goal.id)
-                                                                it.copy(
-                                                                    contributions =
-                                                                        it.contributions
-                                                                            .filterNot { old ->
-                                                                                old.id == c.id
-                                                                            }
-                                                                )
-                                                            else it
-                                                        }
-                                                )
+                                                d.copy(goals = d.goals.map { if (it.id == goal.id) it.copy(contributions = it.contributions.filterNot { old -> old.id == c.id }) else it })
                                             }
                                         }
                                     }) {
-                                        Text("Remove", fontSize = 11.sp)
+                                        Text("Remove", fontSize = 12.sp)
                                     }
                                 }
                             }
                         }
                     }
                 }
-                "Fees" -> FeeReport(data, onExport)
-                "Tools" -> {
-                    ToolRow(
-                        "Budget periods",
-                        "Choose monthly, weekly, or payday cycles and optional rollover.",
-                        { edit("period") },
-                    )
-                    ToolRow(
-                        "CSV export",
-                        "Export all records for a spreadsheet. Full backups also preserve settings, goals, and schedules.",
-                        { onExport(exportCsv(data)) },
-                    )
-                    ToolRow(
-                        "CSV import",
-                        "Map columns, preview transactions, and review duplicates before importing.",
-                        onImportCsv,
-                    )
-                    ToolRow(
-                        "Protected backup",
-                        "Create a portable, password-protected copy of the complete ledger.",
-                        onProtectedExport,
-                    )
-                    ToolRow(
-                        "Restore a backup",
-                        "Preview and confirm before replacing your ledger.",
-                        onRestore,
-                    )
-                    ToolRow(
-                        "Preferences & privacy",
-                        "Balance privacy, motion, haptics, reminders, and app lock.",
-                        { edit("preferences") },
-                    )
-                    platform.pinWidget?.let {
-                        ToolRow(
-                            "Quick-entry widget",
-                            "Add an expense shortcut to your Android home screen.",
-                            it,
-                        )
+                "Fees" -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SecondaryButton("Fee rates", { tab = "FeeRates" }, Modifier.weight(1f), icon = Icons.Outlined.Tune)
+                        SecondaryButton("SMS import", { tab = "Sms" }, Modifier.weight(1f), icon = Icons.Outlined.Note)
                     }
-                    Text("Templates", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    FeeReport(data, onExport)
+                }
+                "FeeRates" -> FeeRatesPage(data, update, ::act)
+                "Sms" -> SmsPage(data, update, platform, onMessage, ::act)
+                "Appearance" ->
+                    SurfaceCard {
+                        AppearancePanel(data, false) { hex, moving ->
+                            act { update { it.copy(backgroundColor = hex, animateBackground = moving) } }
+                        }
+                    }
+                "Data" -> {
+                    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                        NavRow(Icons.Outlined.FileDownload, "Export backup", data.lastBackupDate?.let { "Last backup ${friendlyDate(it)}" } ?: "Full JSON copy of everything", onClick = onBackup)
+                        RowDivider()
+                        NavRow(Icons.Outlined.Shield, "Protected backup", "Password-encrypted portable copy", onClick = onProtectedExport)
+                        RowDivider()
+                        NavRow(Icons.Outlined.FileUpload, "Restore a backup", "Preview before replacing your ledger", onClick = onRestore)
+                    }
+                    GroupLabel("Spreadsheets")
+                    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                        NavRow(Icons.Outlined.FileDownload, "CSV export", "All transactions for Excel or Sheets") { onExport(exportCsv(data)) }
+                        RowDivider()
+                        NavRow(Icons.Outlined.FileUpload, "CSV import", "Map columns and review duplicates", onClick = onImportCsv)
+                    }
                     Text(
-                        "Save a transaction as a template from its edit form.",
+                        "Backups contain readable financial records unless protected. Keep them somewhere private.",
+                        Modifier.padding(horizontal = 4.dp),
                         fontSize = 12.sp,
                         color = Muted,
                     )
+                }
+                "Templates" -> {
+                    Text("Save any transaction as a template from its edit screen, then reuse it here.", Modifier.padding(horizontal = 4.dp), fontSize = 12.sp, color = Muted)
+                    if (data.templates.isEmpty())
+                        SurfaceCard { EmptyState("No templates yet", "Open a transaction and choose Save as template.", Icons.Outlined.Bookmark) }
                     data.templates.forEach { template ->
-                        ToolRow(
-                            template.name,
-                            "${displayMoney(template.entry.amount, data.currency)} · ${template.entry.category}",
-                        ) {
-                            Row {
-                                TextButton({
-                                    onNew(
-                                        template.entry.copy(
-                                            id = newId(),
-                                            date = today().toString(),
-                                            cleared = false,
-                                        )
-                                    )
-                                }) {
-                                    Text("Use template")
+                        SurfaceCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                CategoryMark(template.entry.category)
+                                Column(Modifier.weight(1f)) {
+                                    Text(template.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${displayMoney(template.entry.amount, data.currency)} · ${template.entry.category}", fontSize = 12.sp, color = Muted)
                                 }
-                                TextButton({
-                                    act {
-                                        update { d ->
-                                            d.copy(
-                                                templates =
-                                                    d.templates.filterNot { it.id == template.id }
-                                            )
-                                        }
+                            }
+                            Row(Modifier.padding(top = 6.dp)) {
+                                TextButton({ onNew(template.entry.copy(id = newId(), date = today().toString(), cleared = false)) }) { Text("Use template") }
+                                TextButton({ act { update { d -> d.copy(templates = d.templates.filterNot { it.id == template.id }) } } }) { Text("Remove") }
+                            }
+                        }
+                    }
+                }
+                "Deleted" -> {
+                    Text("Kept for 30 days, up to the 200 most recent entries.", Modifier.padding(horizontal = 4.dp), fontSize = 12.sp, color = Muted)
+                    if (data.deleted.isEmpty())
+                        SurfaceCard { EmptyState("Nothing here", "Deleted transactions appear here so you can bring them back.", Icons.Outlined.History) }
+                    else
+                        SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                            data.deleted.asReversed().take(50).forEachIndexed { i, deleted ->
+                                if (i > 0) RowDivider()
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    CategoryMark(deleted.entry.category, 38.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(deleted.entry.title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${displayMoney(deleted.entry.amount, data.currency)} · deleted ${friendlyDate(deleted.deletedOn)}", fontSize = 12.sp, color = Muted)
                                     }
-                                }) {
-                                    Text("Remove")
+                                    TextButton({ act { update { it.undoDelete(setOf(deleted.entry.id)) } } }) { Text("Restore") }
                                 }
                             }
                         }
-                    }
-                    if (data.deleted.isNotEmpty()) {
-                        Text("Recently deleted", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Available for 30 days, up to the most recent 200 entries.",
-                            fontSize = 11.sp,
-                            color = Muted,
-                        )
-                        data.deleted.asReversed().take(30).forEach { deleted ->
-                            ToolRow(
-                                deleted.entry.title,
-                                "Deleted ${friendlyDate(deleted.deletedOn)}",
-                            ) {
-                                TextButton({
-                                    act { update { it.undoDelete(setOf(deleted.entry.id)) } }
-                                }) {
-                                    Text("Restore transaction")
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -579,6 +536,281 @@ fun PlanningScreen(
         "period" -> PeriodEditor(data, { editor = null }, update)
         "preferences" -> PreferencesEditor(data, platform, { editor = null }, update)
     }
+}
+
+@Composable
+private fun FeeRatesPage(
+    data: BudgetData,
+    update: suspend ((BudgetData) -> BudgetData) -> Unit,
+    act: (suspend () -> Unit) -> Unit,
+) {
+    var kind by rememberSaveable { mutableStateOf(tariffKinds.first()) }
+    var editing by remember { mutableStateOf<TariffBand?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val edited = data.customTariff.any { it.kind == kind }
+    val bands = data.effectiveTariff().filter { it.kind == kind }.sortedBy { it.minimum }
+    SurfaceCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            IconBadge(Icons.Outlined.ReceiptLong, Lime)
+            Column(Modifier.weight(1f)) {
+                Text("Charges applied automatically", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "New KES transactions add the matching fee from these tables. When Safaricom changes its tariff, edit a band here — past records keep the fee they were saved with.",
+                    fontSize = 12.sp,
+                    color = Muted,
+                    lineHeight = 17.sp,
+                )
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        tariffKinds.forEach { k ->
+            FilterChip(kind == k, { kind = k }, { Text(k, fontSize = 13.sp) })
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+        Text(kind, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Pill(if (edited) "Edited" else "Safaricom rates", if (edited) Orange else Lime)
+    }
+    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("Amount (KES)", Modifier.weight(1f), fontSize = 12.sp, color = Subtle)
+            Text("Fee", fontSize = 12.sp, color = Subtle)
+        }
+        bands.forEachIndexed { i, band ->
+            RowDivider(16.dp)
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { editing = band }
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
+                    .testTag("fee-band-$i"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${grouped(band.minimum)} – ${grouped(band.maximum)}", Modifier.weight(1f), fontSize = 14.sp)
+                Text(if (band.fee == 0L) "Free" else "KES ${grouped(band.fee)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (band.fee == 0L) IncomeGreen else TextPrimary)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(14.dp), Subtle)
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SecondaryButton("Add band", { adding = true }, Modifier.weight(1f), icon = Icons.Outlined.Add)
+        if (edited)
+            SecondaryButton(
+                "Reset to Safaricom",
+                { act { update { d -> d.copy(customTariff = d.customTariff.filterNot { it.kind == kind }) } } },
+                Modifier.weight(1f),
+                tint = Orange,
+            )
+    }
+    Text(
+        "Default rates: Safaricom consumer tariff as published for 2026 (sending free up to KES 100, capped at KES 108). " +
+            "Messages from M-Pesa always use the exact charge Safaricom reports.",
+        Modifier.padding(horizontal = 4.dp),
+        fontSize = 12.sp,
+        color = Muted,
+        lineHeight = 17.sp,
+    )
+    val target = editing
+    if (target != null || adding)
+        FeeBandEditor(
+            kind,
+            target,
+            { editing = null; adding = false },
+        ) { replacement ->
+            update { d ->
+                val current = d.effectiveTariff().filter { it.kind == kind }
+                val next =
+                    (if (target == null) current else current.filterNot { it == target }) + listOfNotNull(replacement)
+                validateTariff(next)
+                d.copy(customTariff = d.customTariff.filterNot { it.kind == kind } + next.sortedBy { it.minimum })
+            }
+        }
+}
+
+private fun grouped(value: Long) = value.toString().reversed().chunked(3).joinToString(",").reversed()
+
+@Composable
+private fun FeeBandEditor(
+    kind: String,
+    band: TariffBand?,
+    dismiss: () -> Unit,
+    save: suspend (TariffBand?) -> Unit,
+) {
+    var min by rememberSaveable { mutableStateOf(band?.minimum?.toString().orEmpty()) }
+    var max by rememberSaveable { mutableStateOf(band?.maximum?.toString().orEmpty()) }
+    var fee by rememberSaveable { mutableStateOf(band?.fee?.toString().orEmpty()) }
+    var remove by remember { mutableStateOf(false) }
+    Editor(
+        if (band == null) "New fee band" else "Edit fee band",
+        dismiss,
+        {
+            if (remove) save(null)
+            else {
+                fun whole(label: String, text: String) =
+                    text.trim().replace(",", "").toLongOrNull() ?: throw IllegalArgumentException("Enter a whole number for $label.")
+                save(TariffBand(kind, whole("the minimum", min), whole("the maximum", max), whole("the fee", fee)))
+            }
+        },
+        saveLabel = "Save rate",
+    ) {
+        Text(kind, fontSize = 13.sp, color = Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) { Field("From KES", min, { min = it.take(9) }, "band-min") }
+            Box(Modifier.weight(1f)) { Field("To KES", max, { max = it.take(9) }, "band-max") }
+        }
+        Field("Fee in KES · 0 for free", fee, { fee = it.take(7) }, "band-fee")
+        if (band != null)
+            ToggleRow("Delete this band", "Amounts in this range will need a fee entered by hand.", remove, { remove = it })
+    }
+}
+
+@Composable
+private fun SmsPage(
+    data: BudgetData,
+    update: suspend ((BudgetData) -> BudgetData) -> Unit,
+    platform: PlatformServices,
+    onMessage: (String) -> Unit,
+    act: (suspend () -> Unit) -> Unit,
+) {
+    var pasted by rememberSaveable { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val imported = data.transactions.filter { it.id.startsWith("mpesa-") }.sortedByDescending { it.date }
+    SurfaceCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            IconBadge(Icons.Outlined.Note, Lime, 48.dp, 24.dp)
+            Column(Modifier.weight(1f)) {
+                Text("Record M-Pesa automatically", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Send Money, Paybill, Buy Goods, Pochi, withdrawals, airtime, M-Shwari transfers and money received are added from Safaricom's confirmation messages — with the exact transaction cost.",
+                    fontSize = 12.sp,
+                    color = Muted,
+                    lineHeight = 17.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (platform.smsSupported)
+            ToggleRow(
+                "Automatic recording",
+                if (data.smsImport) "On · new M-Pesa messages are recorded as they arrive" else "Off",
+                data.smsImport,
+            ) { on ->
+                if (!on) act { update { it.copy(smsImport = false) } }
+                else
+                    platform.requestSmsAccess { granted ->
+                        if (granted)
+                            act {
+                                update {
+                                    it.copy(
+                                        smsImport = true,
+                                        currency = if (it.transactions.isEmpty()) "KES" else it.currency,
+                                        smsSince = it.smsSince ?: (currentMonth() + "-01"),
+                                    )
+                                }
+                                platform.scanMpesaInbox?.invoke()
+                            }
+                        else onMessage("SMS permission is needed to read M-Pesa confirmations.")
+                    }
+            }
+        else
+            Text(
+                "Automatic recording works in the Android app. Here you can paste a message below.",
+                fontSize = 12.sp,
+                color = Orange,
+            )
+    }
+    if (platform.smsSupported) {
+        GroupLabel("Import messages from")
+        SegmentedControl(
+            listOf(
+                "month" to "This month",
+                "quarter" to "3 months",
+                "year" to "12 months",
+            ),
+            when (data.smsSince) {
+                null,
+                currentMonth() + "-01" -> "month"
+                shiftMonth(currentMonth(), -2) + "-01" -> "quarter"
+                else -> "year"
+            },
+            { choice ->
+                val since =
+                    when (choice) {
+                        "quarter" -> shiftMonth(currentMonth(), -2) + "-01"
+                        "year" -> shiftMonth(currentMonth(), -11) + "-01"
+                        else -> currentMonth() + "-01"
+                    }
+                act { update { it.copy(smsSince = since) } }
+            },
+        )
+        SecondaryButton(
+            if (scanning) "Scanning inbox…" else "Scan inbox now",
+            {
+                val scan = platform.scanMpesaInbox
+                if (!scanning && scan != null)
+                    platform.requestSmsAccess { granted ->
+                        if (!granted) onMessage("SMS permission is needed to read M-Pesa confirmations.")
+                        else
+                            scope.launch {
+                                scanning = true
+                                try {
+                                    scan()
+                                } finally {
+                                    scanning = false
+                                }
+                            }
+                    }
+            },
+            Modifier.fillMaxWidth(),
+            icon = Icons.Outlined.Search,
+        )
+    }
+    GroupLabel("Paste a message")
+    SurfaceCard {
+        OutlinedTextField(
+            pasted,
+            { pasted = it.take(2000) },
+            placeholder = { Text("TKL1ABCD2E Confirmed. Ksh1,000.00 sent to …", fontSize = 13.sp) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).testTag("sms-paste"),
+        )
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton(
+            "Record message",
+            {
+                val text = pasted
+                act {
+                    var added = emptyList<Entry>()
+                    update { d ->
+                        require(parseMpesaSms(text) != null) { "That doesn't look like an M-Pesa confirmation message." }
+                        val result = d.importMpesaMessages(listOf(text), since = null)
+                        added = result.added
+                        result.data
+                    }
+                    pasted = ""
+                    onMessage(if (added.isEmpty()) "Already recorded." else describeImport(added, data.currency))
+                }
+            },
+            enabled = pasted.isNotBlank(),
+        )
+    }
+    if (imported.isNotEmpty()) {
+        GroupLabel("Recently recorded · ${imported.size}")
+        SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+            imported.take(6).forEachIndexed { i, entry ->
+                if (i > 0) RowDivider()
+                EntryRow(entry, data.currency, {}, showDate = true)
+            }
+        }
+    }
+    Text(
+        "Messages are read only on this device and never leave it. Verdant has no internet permission. Each M-Pesa code is recorded once, and records you delete are not re-added.",
+        Modifier.padding(horizontal = 4.dp),
+        fontSize = 12.sp,
+        color = Muted,
+        lineHeight = 17.sp,
+    )
 }
 
 private fun signedAmount(text: String): Long {
@@ -764,7 +996,12 @@ private fun RecurringEditor(
     ) {
         Field("Title", title, { title = it.take(100) })
         Field("Amount", amount, { amount = it.take(32) })
-        ChoiceField("Type", type, listOf("expense", "income"), { type = it })
+        SegmentedControl(
+            listOf("expense" to "Expense", "income" to "Income"),
+            type,
+            { type = it },
+            colorFor = { if (it == "income") IncomeGreen else ExpenseRed },
+        )
         ChoiceField(
             "Category",
             category,
@@ -772,8 +1009,12 @@ private fun RecurringEditor(
             { category = it },
         )
         AccountChoice(data, account, { account = it })
-        Field("Next due date · YYYY-MM-DD", date, { date = it.take(10) })
-        ChoiceField("Repeat", frequency, listOf("weekly", "monthly", "yearly"), { frequency = it })
+        DateField("Next due date", date, { date = it })
+        SegmentedControl(
+            listOf("weekly" to "Weekly", "monthly" to "Monthly", "yearly" to "Yearly"),
+            frequency,
+            { frequency = it },
+        )
         ToggleRow(
             "Include transaction fee",
             "Expected fees are recorded as estimates until checked.",
@@ -785,7 +1026,7 @@ private fun RecurringEditor(
             if (data.currency == "KES")
                 TextButton({
                     val quote =
-                        runCatching { quoteMpesaFee(feeKind, parseAmount(amount)) }.getOrNull()
+                        runCatching { data.quoteFee(feeKind, parseAmount(amount)) }.getOrNull()
                     if (quote != null) feeInput = amountInput(quote.amount)
                 }) {
                     Text("Use reference estimate")
@@ -876,16 +1117,12 @@ private fun GoalEditor(
             amount,
             { amount = it.take(32) },
         )
-        Field(
-            if (contribution) "Date · YYYY-MM-DD" else "Target date · optional YYYY-MM-DD",
-            date,
-            { date = it.take(10) },
-        )
+        DateField(if (contribution) "Date" else "Target date · optional", date, { date = it })
     }
 }
 
 @Composable
-private fun PeriodEditor(
+internal fun PeriodEditor(
     data: BudgetData,
     dismiss: () -> Unit,
     update: suspend ((BudgetData) -> BudgetData) -> Unit,
@@ -901,7 +1138,11 @@ private fun PeriodEditor(
             update { it.copy(budgetCycle = cycle, payday = payday, rollover = rollover) }
         },
     ) {
-        ChoiceField("Cycle", cycle, listOf("monthly", "weekly", "payday"), { cycle = it })
+        SegmentedControl(
+            listOf("monthly" to "Monthly", "weekly" to "Weekly", "payday" to "Payday"),
+            cycle,
+            { cycle = it },
+        )
         if (cycle == "payday") Field("Payday · day 1–28", day, { day = it.take(2) })
         ToggleRow(
             "Carry remaining money forward",
@@ -918,7 +1159,7 @@ private fun PeriodEditor(
 }
 
 @Composable
-private fun PreferencesEditor(
+internal fun PreferencesEditor(
     data: BudgetData,
     platform: PlatformServices,
     dismiss: () -> Unit,
@@ -958,8 +1199,8 @@ private fun PreferencesEditor(
         },
     ) {
         ToggleRow(
-            "Default M-Pesa fee tracking",
-            "Suggest fees for KES entries in M-Pesa or untyped accounts. Actual charges can be confirmed or overridden.",
+            "Automatic M-Pesa fees",
+            "Add the M-Pesa charge to new KES entries using your fee rates. You can override any fee.",
             mpesa,
             { mpesa = it },
         )
@@ -1008,5 +1249,43 @@ private fun PreferencesEditor(
                 lock,
                 { lock = it },
             )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProfileEditor(
+    data: BudgetData,
+    dismiss: () -> Unit,
+    update: suspend ((BudgetData) -> BudgetData) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(data.name) }
+    var currency by rememberSaveable { mutableStateOf(data.currency) }
+    Editor(
+        "Profile",
+        dismiss,
+        {
+            update { it.copy(name = name.trim().ifEmpty { "Friend" }, currency = currency) }
+        },
+        saveLabel = "Save preferences",
+    ) {
+        OutlinedTextField(
+            name,
+            { name = it.take(50) },
+            singleLine = true,
+            label = { Text("Name") },
+            modifier = Modifier.fillMaxWidth().testTag("settings-name"),
+        )
+        Text("Display currency", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(start = 4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            currencies.forEach { code ->
+                FilterChip(currency == code, { currency = code }, { Text(code, fontSize = 13.sp) })
+            }
+        }
+        Text(
+            "Changing currency changes the symbol only. Amounts are not converted.",
+            fontSize = 12.sp,
+            color = Muted,
+        )
     }
 }

@@ -1,6 +1,5 @@
 package com.centiox.verdant
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -25,30 +25,51 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.centiox.verdant.resources.*
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.painterResource
 
 enum class Page(val label: String) {
     Home("Home"),
-    Transactions("Transactions"),
+    Transactions("Activity"),
     Budgets("Budgets"),
-    Analytics("Analytics"),
-    Settings("Settings"),
+    Analytics("Insights"),
+    Settings("More");
+
+    val icon: ImageVector
+        get() =
+            when (this) {
+                Home -> Icons.Outlined.Home
+                Transactions -> Icons.Outlined.SwapHoriz
+                Budgets -> Icons.Outlined.AccountBalanceWallet
+                Analytics -> Icons.Outlined.BarChart
+                Settings -> Icons.Outlined.GridView
+            }
 }
+
+/** Bottom padding that keeps the last item clear of the floating add button. */
+private val ScreenBottom = 112.dp
+
+// ---------------------------------------------------------------------------------------------
+// Onboarding
+// ---------------------------------------------------------------------------------------------
 
 @Composable
 fun WelcomeScreen(onStart: () -> Unit, onRestore: (() -> Unit)? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val artHeight = (maxHeight * .45f).coerceIn(240.dp, 450.dp)
-        val titleSize = if (maxWidth < 370.dp) 29.sp else 32.sp
+        val artHeight = (maxHeight * .42f).coerceIn(220.dp, 420.dp)
+        val titleSize = if (maxWidth < 370.dp) 30.sp else 34.sp
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
-                .padding(horizontal = 25.dp),
+                .padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
@@ -56,42 +77,43 @@ fun WelcomeScreen(onStart: () -> Unit, onRestore: (() -> Unit)? = null) {
                     painterResource(Res.drawable.coins),
                     null,
                     Modifier.fillMaxWidth().height(artHeight),
-                    contentScale = ContentScale.FillWidth,
-                    alignment = Alignment.TopCenter,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Maintain Your\nPersonal Finance,\nMade Simple",
-                    fontSize = titleSize,
-                    lineHeight = 39.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-.7).sp,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.Center,
                 )
                 Spacer(Modifier.height(18.dp))
+                Pill("Verdant Budget", Lime)
+                Spacer(Modifier.height(14.dp))
                 Text(
-                    "Manage your finances with ease. Build a little clarity today, and make room for what matters tomorrow.",
-                    fontSize = 12.sp,
-                    lineHeight = 21.sp,
+                    "Know where your\nmoney goes.",
+                    fontSize = titleSize,
+                    lineHeight = (titleSize.value * 1.2f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-.8).sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Track spending, plan monthly budgets, and see your progress at a glance. Everything stays on this device.",
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
                     color = Muted,
                 )
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(28.dp))
             }
-            Column {
-                PrimaryButton("Start Now", onStart, Modifier.testTag("start"), glow = true)
-                if (onRestore != null)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PrimaryButton("Start Now", onStart, Modifier.testTag("start"))
+                if (onRestore != null) {
+                    Spacer(Modifier.height(4.dp))
                     TextButton(onRestore, Modifier.fillMaxWidth()) {
-                        Text("Restore an existing backup", fontSize = 11.sp, color = Muted)
+                        Text("Restore an existing backup", fontSize = 13.sp, color = TextPrimary)
                     }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "PRIVATE BY DESIGN · YOUR DEVICE, YOUR DATA",
-                    fontSize = 8.sp,
-                    letterSpacing = 1.sp,
-                    color = Muted,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(20.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Shield, null, Modifier.size(14.dp), Subtle)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Private by design · no account, no ads", fontSize = 11.sp, color = Subtle)
+                }
+                Spacer(Modifier.height(22.dp))
             }
         }
     }
@@ -110,34 +132,35 @@ fun ChoiceField(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     Column(modifier) {
-        Text(label, fontSize = 12.sp, color = Muted)
-        Spacer(Modifier.height(7.dp))
+        Text(label, fontSize = 12.sp, color = Muted, modifier = Modifier.padding(start = 4.dp))
+        Spacer(Modifier.height(6.dp))
         Box {
-            OutlinedButton(
+            Button(
                 enabled = enabled,
                 onClick = {
                     focus.clearFocus()
                     keyboard?.hide()
                     expanded = true
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                shape = RoundedCornerShape(13.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                border = BorderStroke(1.dp, Color(0xFF41463A)),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = RoundedCornerShape(14.dp),
+                containerColor = CardHigh,
+                border = BorderStroke(1.dp, Hairline),
+                contentPadding = PaddingValues(horizontal = 16.dp),
             ) {
-                Text(
-                    value,
-                    Modifier.weight(1f),
-                    textAlign = TextAlign.Start,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                )
+                Text(value, Modifier.weight(1f), textAlign = TextAlign.Start, fontSize = 14.sp)
                 Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = Muted)
             }
             DropdownMenu(expanded && enabled, onDismissRequest = { expanded = false }) {
                 choices.forEach { item ->
                     DropdownMenuItem(
-                        text = { Text(item, fontSize = 13.sp) },
+                        text = {
+                            Text(
+                                item,
+                                fontSize = 14.sp,
+                                color = if (item == value) Lime else TextPrimary,
+                            )
+                        },
                         onClick = {
                             onChange(item)
                             expanded = false
@@ -149,146 +172,104 @@ fun ChoiceField(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SetupScreen(busy: Boolean, onStart: (String, String, Boolean) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    var currency by rememberSaveable { mutableStateOf("USD") }
+    var currency by rememberSaveable { mutableStateOf("KES") }
     var sample by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(27.dp),
-        verticalArrangement = Arrangement.Center,
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Icon(Icons.Outlined.Spa, null, tint = Lime, modifier = Modifier.size(34.dp))
-        Spacer(Modifier.height(35.dp))
-        Text("Make it personal.", fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "A fresh start for your finances.\nA few details, and you’re ready.",
-            fontSize = 13.sp,
-            lineHeight = 23.sp,
-            color = Muted,
-        )
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(24.dp))
+        IconBadge(Icons.Outlined.Spa, Lime, 52.dp, 26.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Let’s set you up", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp)
+            Text(
+                "Two quick details and you’re ready. You can change these any time in More.",
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                color = Muted,
+            )
+        }
         OutlinedTextField(
             name,
             { name = it.take(50) },
             label = { Text("Your name") },
             placeholder = { Text("What should we call you?") },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().testTag("profile-name"),
         )
-        Spacer(Modifier.height(20.dp))
-        ChoiceField("Currency", currency, currencies, { currency = it })
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Currency", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(start = 4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                currencies.forEach { code ->
+                    FilterChip(
+                        currency == code,
+                        { currency = code },
+                        { Text("${currencySymbol(code).trim()}  $code", fontSize = 13.sp) },
+                        Modifier.semantics { contentDescription = "Currency $code" },
+                    )
+                }
+            }
+        }
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 13.dp).clickable { sample = !sample },
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Card)
+                .border(1.dp, Hairline, RoundedCornerShape(16.dp))
+                .clickable { sample = !sample }
+                .padding(end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(sample, { sample = it }, modifier = Modifier.testTag("sample-data"))
-            Text("Explore with sample data", fontSize = 12.sp, color = Muted)
+            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Text("Explore with sample data", fontSize = 14.sp)
+                Text("Adds example transactions and budgets you can delete later.", fontSize = 12.sp, color = Muted)
+            }
         }
+        Spacer(Modifier.height(4.dp))
         PrimaryButton(
             if (busy) "Creating your space…" else "Let’s get started",
             { onStart(name.trim().ifEmpty { "Friend" }, currency, sample) },
             enabled = !busy,
             modifier = Modifier.testTag("finish-setup"),
         )
-        Spacer(Modifier.height(24.dp))
-        Text(
-            "No accounts. No ads. Just you and your money.",
-            fontSize = 10.sp,
-            color = Muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
-@Composable
-fun AppHeader(
-    page: Page,
-    data: BudgetData,
-    onPage: (Page) -> Unit,
-    onAlerts: (() -> Unit)? = null,
-) {
-    Row(
-        Modifier.fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = if (page == Page.Home) 18.dp else 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (page == Page.Home) {
-            Row(
-                Modifier.weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(role = Role.Button) { onPage(Page.Settings) }
-                    .semantics { contentDescription = "Open profile settings" }
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    Modifier.size(43.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = .1f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(data.name.take(1).uppercase(), fontSize = 18.sp)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("Welcome Back", fontSize = 11.sp, color = Color(0xFFBEBFBA))
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        data.name,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            RoundAction(
-                Icons.Outlined.NotificationsNone,
-                "View budget alerts",
-                onAlerts ?: { onPage(Page.Budgets) },
-            )
-        } else {
-            RoundAction(Icons.Outlined.ArrowBack, "Back to home", { onPage(Page.Home) })
-            Text(
-                when (page) {
-                    Page.Transactions -> "Activity"
-                    Page.Analytics -> "Insights"
-                    else -> page.label
-                },
-                Modifier.weight(1f),
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-            )
-            if (page != Page.Settings)
-                RoundAction(Icons.Outlined.Tune, "Open settings", { onPage(Page.Settings) })
-            else Spacer(Modifier.size(48.dp))
-        }
+// ---------------------------------------------------------------------------------------------
+// Home
+// ---------------------------------------------------------------------------------------------
+
+private fun greeting(): String {
+    val hour =
+        kotlin.time.Clock.System.now()
+            .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+            .hour
+    return when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..17 -> "Good afternoon"
+        else -> "Good evening"
     }
 }
 
-@Composable
-fun PageHeader(
-    page: Page,
-    data: BudgetData,
-    month: String,
-    onPage: (Page) -> Unit,
-    onMonth: (String) -> Unit,
-) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))) {
-        LiquidBackground(data.backgroundColor, data.animateBackground, Modifier.matchParentSize())
-        Column(Modifier.fillMaxWidth()) {
-            AppHeader(page, data, onPage)
-            if (page != Page.Settings) MonthPicker(month, onMonth)
-            Spacer(Modifier.height(8.dp))
-        }
+fun dueLabel(date: String): String {
+    val days = daysBetween(today().toString(), date)
+    return when {
+        days < -1 -> "Overdue · ${friendlyDate(date)}"
+        days == -1 -> "Overdue since yesterday"
+        days == 0 -> "Due today"
+        days == 1 -> "Due tomorrow"
+        days < 7 -> "Due in $days days"
+        else -> "Due ${friendlyDate(date)}"
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     data: BudgetData,
@@ -299,173 +280,295 @@ fun HomeScreen(
     onEdit: (Entry) -> Unit,
     onAlerts: () -> Unit = {},
     onTogglePrivacy: () -> Unit = {},
+    onTools: (String) -> Unit = {},
+    onPay: (String) -> Unit = {},
 ) {
-    val fontScale = LocalDensity.current.fontScale
     val totals = totals(data, month)
+    val alertCount = remember(data) { data.alerts().size }
     Column(
-        Modifier.fillMaxSize()
-            .background(HomeBackground)
-            .verticalScroll(rememberScrollState())
-            .testTag("home-screen")
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("home-screen")
     ) {
-        Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+        // Greeting
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LiquidBackground(
-                data.backgroundColor,
-                data.animateBackground,
-                Modifier.matchParentSize(),
-            )
-            Column(Modifier.fillMaxWidth()) {
-                AppHeader(Page.Home, data, onPage, onAlerts)
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            Row(
+                Modifier.weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { onPage(Page.Settings) }
+                    .semantics(mergeDescendants = true) { contentDescription = "Open profile and settings" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Lime.copy(alpha = .16f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    TextButton(onTogglePrivacy) {
-                        Text("Total Balance", fontSize = 16.sp, color = Color(0xFFDCE3D5))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (data.hideBalances) "Show" else "Hide", fontSize = 10.sp)
-                    }
-                    Spacer(Modifier.height(7.dp))
-                    BasicText(
-                        displayMoney(totals.balance, data.currency),
-                        style =
-                            LocalTextStyle.current.copy(
-                                fontSize = 37.sp,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-1.2).sp,
-                                textAlign = TextAlign.Center,
-                            ),
-                        autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 37.sp),
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 18.dp)
-                                .testTag("total-balance")
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        maxLines = 1,
-                    )
-                    if (data.transactions.any { it.fee?.confirmed == false })
-                        Text(
-                            "Includes ${displayMoney(data.transactions.filter { it.fee?.confirmed == false }.sumOf { it.fee?.amount ?: 0L }, data.currency)} unconfirmed fee estimates",
-                            Modifier.padding(horizontal = 22.dp, vertical = 6.dp),
-                            fontSize = 10.sp,
-                            color = Muted,
-                        )
-                    Spacer(Modifier.height(10.dp))
-                    val net = totals.income - totals.spent
-                    Row(
-                        Modifier.widthIn(max = 320.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White.copy(alpha = .05f))
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            if (net < 0) Icons.Outlined.SouthWest else Icons.Outlined.NorthEast,
-                            null,
-                            Modifier.size(15.dp),
-                            if (net < 0) ExpenseRed else IncomeGreen,
-                        )
-                        Text(
-                            if (totals.income == 0L && totals.spent == 0L) "No activity this month"
-                            else if (net == 0L) "Income matches spending"
-                            else
-                                "${if (net > 0) "+" else ""}${displayMoney(net, data.currency)} this month",
-                            Modifier.weight(1f, fill = false).testTag("monthly-cashflow"),
-                            fontSize = 12.sp,
-                            color = if (net < 0) ExpenseRed else Color(0xFFE0E8DA),
-                            maxLines = 2,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        maxItemsInEachRow = if (fontScale >= 1.6f) 2 else 3,
-                    ) {
-                        listOf(
-                                Triple(Icons.Outlined.Payments, "Income", { onAdd("income") }),
-                                Triple(Icons.Outlined.ShoppingBag, "Expense", { onAdd("expense") }),
-                                Triple(Icons.Outlined.ReceiptLong, "Budget", onBudget),
-                            )
-                            .forEach { (icon, label, action) ->
-                                val description =
-                                    if (label == "Expense") "Add transaction"
-                                    else if (label == "Budget") "Set a budget" else label
-                                Column(
-                                    Modifier.weight(1f)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable(role = Role.Button, onClick = action)
-                                        .semantics { contentDescription = description }
-                                        .padding(vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        Modifier.size(52.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = .07f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            icon,
-                                            null,
-                                            Modifier.size(23.dp),
-                                            if (label == "Income") IncomeGreen
-                                            else if (label == "Expense") ExpenseRed else Lime,
-                                        )
-                                    }
-                                    Text(label, fontSize = 12.sp, maxLines = 1)
-                                }
-                            }
-                    }
+                    Text(data.name.take(1).uppercase(), fontSize = 17.sp, color = Lime, fontWeight = FontWeight.SemiBold)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(greeting(), fontSize = 12.sp, color = Muted)
+                    Text(data.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            RoundAction(
+                if (data.hideBalances) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                if (data.hideBalances) "Show balances" else "Hide balances",
+                onTogglePrivacy,
+            )
+            RoundAction(Icons.Outlined.NotificationsNone, "View alerts", onAlerts, badge = alertCount)
         }
-        Column(Modifier.padding(21.dp), verticalArrangement = Arrangement.spacedBy(21.dp)) {
-            Column(Modifier.fillMaxWidth().testTag("home-transactions")) {
-                SectionHeader(
-                    "Transactions",
-                    "See all",
-                    { onPage(Page.Transactions) },
-                    horizontalPadding = 0.dp,
+
+        // Balance card
+        Box(
+            Modifier.reveal(0)
+                .padding(horizontal = 16.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .border(1.dp, Hairline, RoundedCornerShape(28.dp))
+        ) {
+            LiquidBackground(data.backgroundColor, data.animateBackground, Modifier.matchParentSize())
+            Column(Modifier.fillMaxWidth().padding(22.dp)) {
+                Text("Total balance", fontSize = 13.sp, color = TextPrimary.copy(alpha = .78f))
+                Spacer(Modifier.height(4.dp))
+                BasicText(
+                    displayMoney(totals.balance, data.currency),
+                    style =
+                        LocalTextStyle.current.copy(
+                            fontSize = 36.sp,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-1.2).sp,
+                        ),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 36.sp),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .testTag("total-balance")
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    maxLines = 1,
                 )
+                val activeAccounts = data.accounts.count { !it.archived }
+                val pendingFees = data.transactions.filter { it.fee?.confirmed == false }.sumOf { it.fee?.amount ?: 0L }
+                Text(
+                    buildString {
+                        append(if (activeAccounts == 1) "1 account" else "$activeAccounts accounts")
+                        if (pendingFees > 0) append(" · includes ${displayMoney(pendingFees, data.currency)} estimated fees")
+                    },
+                    fontSize = 12.sp,
+                    color = TextPrimary.copy(alpha = .62f),
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BalanceStat("Income", displayMoney(totals.income, data.currency), Icons.Outlined.SouthWest, IncomeGreen, Modifier.weight(1f))
+                    BalanceStat("Spent", displayMoney(totals.spent, data.currency), Icons.Outlined.NorthEast, ExpenseRed, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(12.dp))
+                val net = totals.income - totals.spent
+                Text(
+                    if (totals.income == 0L && totals.spent == 0L) "No activity yet in ${monthLabel(month)}"
+                    else if (net == 0L) "Income matches spending in ${monthLabel(month)}"
+                    else "${if (net > 0) "+" else ""}${displayMoney(net, data.currency)} net in ${monthLabel(month)}",
+                    Modifier.testTag("monthly-cashflow"),
+                    fontSize = 12.sp,
+                    color = TextPrimary.copy(alpha = .78f),
+                )
+            }
+        }
+
+        // Quick actions
+        Row(
+            Modifier.reveal(1).fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val canTransfer = data.accounts.count { !it.archived } > 1
+            QuickAction(Icons.Outlined.NorthEast, "Expense", "Add transaction", ExpenseRed, Modifier.weight(1f)) { onAdd("expense") }
+            QuickAction(Icons.Outlined.SouthWest, "Income", "Add income", IncomeGreen, Modifier.weight(1f)) { onAdd("income") }
+            QuickAction(Icons.Outlined.SwapHoriz, "Transfer", "Transfer between accounts", Color(0xFF8FB4E8), Modifier.weight(1f)) {
+                if (canTransfer) onAdd("transfer") else onTools("Accounts")
+            }
+            QuickAction(Icons.Outlined.ReceiptLong, "Budget", "Set a budget", Lime, Modifier.weight(1f), onBudget)
+        }
+
+        Column(
+            Modifier.padding(horizontal = 16.dp).padding(bottom = ScreenBottom),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(Modifier.reveal(2)) { BudgetSnapshot(data, { onPage(Page.Budgets) }, onBudget) }
+            Box(Modifier.reveal(3)) { UpcomingCard(data, onTools, onPay) }
+            Column(Modifier.reveal(4).fillMaxWidth().testTag("home-transactions")) {
+                SectionHeader("Recent transactions", "See all", { onPage(Page.Transactions) })
+                Spacer(Modifier.height(6.dp))
                 val rows =
                     data.transactions
-                        .filter { it.date.startsWith(month) }
                         .asReversed()
                         .sortedByDescending { it.date }
                         .take(5)
-                if (rows.isEmpty())
-                    EmptyState(
-                        "A fresh start",
-                        "Add your first transaction to see your money in motion.",
-                        action = "Add a transaction",
-                        onAction = { onAdd("expense") },
-                    )
-                else EntryRows(rows, data.currency, onEdit, horizontalPadding = 0.dp)
-            }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "Income ${displayMoney(totals.income,data.currency)}",
-                    fontSize = 10.sp,
-                    color = Muted,
-                )
-                Text(
-                    "Spent ${displayMoney(totals.spent,data.currency)}",
-                    fontSize = 10.sp,
-                    color = Muted,
-                )
+                SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                    if (rows.isEmpty())
+                        EmptyState(
+                            "No transactions yet",
+                            "Add your first expense or income to see your money in motion.",
+                            Icons.Outlined.ReceiptLong,
+                            action = "Add a transaction",
+                            onAction = { onAdd("expense") },
+                        )
+                    else EntryRows(rows, data.currency, onEdit)
+                }
             }
         }
     }
 }
 
+@Composable
+private fun BalanceStat(label: String, value: String, icon: ImageVector, tint: Color, modifier: Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = .28f)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(30.dp).clip(CircleShape).background(tint.copy(alpha = .2f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(15.dp), tint)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 11.sp, color = TextPrimary.copy(alpha = .7f))
+            AmountText(value, Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun QuickAction(
+    icon: ImageVector,
+    label: String,
+    description: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Card)
+            .border(1.dp, Hairline, RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(19.dp), tint)
+        }
+        BasicText(
+            label,
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            style = LocalTextStyle.current.copy(color = TextPrimary, textAlign = TextAlign.Center),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp),
+        )
+    }
+}
+
+@Composable
+private fun BudgetSnapshot(data: BudgetData, onOpen: () -> Unit, onSet: () -> Unit) {
+    val period = data.period(today())
+    val limits = data.limitsFor(period)
+    if (limits.isEmpty()) {
+        SurfaceCard(onClick = onSet) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                IconBadge(Icons.Outlined.ReceiptLong, Lime, 44.dp, 22.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("Plan your spending", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Set limits per category and track them here.", fontSize = 12.sp, color = Muted)
+                }
+                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Subtle)
+            }
+        }
+        return
+    }
+    val total = limits.values.sum()
+    val spent = limits.keys.sumOf { data.periodSpending(period, it) }
+    val daysLeft = (period.end.toEpochDays() - today().toEpochDays()).toInt().coerceAtLeast(1)
+    val left = total - spent
+    val color = budgetColor(spent, total, Lime)
+    SurfaceCard(onClick = onOpen, modifier = Modifier.testTag("home-budget")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Ring(spent.toFloat() / total, color, Modifier.size(78.dp), 8.dp) {
+                Text("${(spent * 100 / total).coerceAtMost(999)}%", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (data.budgetCycle == "monthly") "Monthly budget" else "This ${if (data.budgetCycle == "weekly") "week" else "pay period"}", fontSize = 12.sp, color = Muted)
+                AmountText(
+                    if (left >= 0) "${displayMoney(left, data.currency)} left" else "${displayMoney(-left, data.currency)} over",
+                    Modifier.fillMaxWidth(),
+                    fontSize = 19.sp,
+                    color = if (left >= 0) TextPrimary else ExpenseRed,
+                )
+                Text("${displayMoney(spent, data.currency)} of ${displayMoney(total, data.currency)}", fontSize = 12.sp, color = Muted, maxLines = 1)
+                if (left > 0)
+                    Text(
+                        "≈ ${displayMoney(left / daysLeft, data.currency)}/day for $daysLeft day${if (daysLeft == 1) "" else "s"}",
+                        fontSize = 12.sp,
+                        color = Lime,
+                        maxLines = 1,
+                    )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpcomingCard(data: BudgetData, onTools: (String) -> Unit, onPay: (String) -> Unit) {
+    val upcoming = data.recurring.filter { it.active }.sortedBy { it.nextDate }.take(3)
+    if (upcoming.isEmpty()) return
+    Column {
+        SectionHeader("Upcoming", "View all", { onTools("Payments") })
+        Spacer(Modifier.height(6.dp))
+        SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+            upcoming.forEachIndexed { i, payment ->
+                if (i > 0) RowDivider()
+                val due = payment.nextDate <= today().toString()
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconBadge(Icons.Outlined.Repeat, if (payment.type == "income") IncomeGreen else categoryColor(payment.category))
+                    Column(Modifier.weight(1f)) {
+                        Text(payment.title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dueLabel(payment.nextDate), fontSize = 12.sp, color = if (due) Orange else Muted)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        AmountText(
+                            (if (payment.type == "income") "+" else "−") + displayMoney(payment.amount, data.currency),
+                            Modifier.widthIn(max = 120.dp),
+                            fontSize = 14.sp,
+                            color = if (payment.type == "income") IncomeGreen else TextPrimary,
+                        )
+                        if (due)
+                            Text(
+                                if (payment.type == "income") "Record" else "Mark paid",
+                                Modifier.clip(CircleShape)
+                                    .clickable(role = Role.Button) { onPay(payment.id) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                fontSize = 12.sp,
+                                color = Lime,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Activity
+// ---------------------------------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TransactionsScreen(
     data: BudgetData,
@@ -480,6 +583,7 @@ fun TransactionsScreen(
     onCategoryChange: (String?) -> Unit,
     onBulkCategory: suspend (Set<String>, String) -> Unit = { _, _ -> },
     onBulkDelete: (Set<String>) -> Unit = {},
+    onMonth: (String) -> Unit = {},
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var account by rememberSaveable { mutableStateOf("") }
@@ -501,13 +605,16 @@ fun TransactionsScreen(
     var bulkBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope { kotlinx.coroutines.Dispatchers.Main.immediate }
     val listState = rememberLazyListState()
+    val dateRange = appliedFrom.isNotEmpty() || appliedTo.isNotEmpty()
+    val advancedCount =
+        listOf(account.isNotEmpty(), dateRange, appliedMin != null || appliedMax != null, status != "All", sort != "Newest")
+            .count { it }
     val filtered =
         query.isNotEmpty() ||
             filter != "all" ||
             category != null ||
             account.isNotEmpty() ||
-            appliedFrom.isNotEmpty() ||
-            appliedTo.isNotEmpty() ||
+            dateRange ||
             appliedMin != null ||
             appliedMax != null ||
             status != "All"
@@ -525,6 +632,7 @@ fun TransactionsScreen(
         appliedMin = null
         appliedMax = null
         status = "All"
+        sort = "Newest"
         error = null
     }
     val signature =
@@ -543,23 +651,14 @@ fun TransactionsScreen(
     val rows =
         remember(data.transactions, signature) {
             val base =
-                filteredTransactions(
-                        data,
-                        if (appliedFrom.isNotEmpty() || appliedTo.isNotEmpty()) "" else month,
-                        query,
-                        filter,
-                        category,
-                    )
-                    .filter {
-                        (account.isEmpty() ||
-                            it.accountId == account ||
-                            it.targetAccountId == account) &&
-                            (appliedFrom.isEmpty() || it.date >= appliedFrom) &&
-                            (appliedTo.isEmpty() || it.date <= appliedTo) &&
-                            (appliedMin == null || it.amount >= appliedMin!!) &&
-                            (appliedMax == null || it.amount <= appliedMax!!) &&
-                            (status == "All" || it.cleared == (status == "Cleared"))
-                    }
+                filteredTransactions(data, if (dateRange) "" else month, query, filter, category).filter {
+                    (account.isEmpty() || it.accountId == account || it.targetAccountId == account) &&
+                        (appliedFrom.isEmpty() || it.date >= appliedFrom) &&
+                        (appliedTo.isEmpty() || it.date <= appliedTo) &&
+                        (appliedMin == null || it.amount >= appliedMin!!) &&
+                        (appliedMax == null || it.amount <= appliedMax!!) &&
+                        (status == "All" || it.cleared == (status == "Cleared"))
+                }
             when (sort) {
                 "Oldest" -> base.sortedBy { it.date }
                 "Highest amount" -> base.sortedByDescending { it.amount }
@@ -567,246 +666,271 @@ fun TransactionsScreen(
                 else -> base
             }
         }
+    val moneyIn = rows.filter { it.type == "income" }.sumOf { it.amount }
+    val moneyOut = rows.filter { it.type == "expense" }.sumOf { it.amount } + rows.sumOf { it.fee?.amount ?: 0L }
+    val groups =
+        remember(rows) {
+            if (sort == "Newest" || sort == "Oldest")
+                rows.groupBy { it.date }.toList()
+            else listOf("" to rows)
+        }
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 21.dp).testTag("transaction-list"),
+        Modifier.fillMaxSize().testTag("transaction-list"),
         state = listState,
-        contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(bottom = ScreenBottom),
     ) {
         item {
+            ScreenHeader("Activity") {
+                TextButton({
+                    selecting = !selecting
+                    selected = arrayListOf()
+                }) {
+                    Text(if (selecting) "Done" else "Select", fontSize = 14.sp)
+                }
+            }
+            if (!dateRange) MonthBar(month, onMonth)
+            else
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Pill(
+                        "${appliedFrom.ifEmpty { "Start" }.let { if (validDate(it)) friendlyDate(it) else it }} – ${appliedTo.ifEmpty { "Today" }.let { if (validDate(it)) friendlyDate(it) else it }}",
+                        Lime,
+                    )
+                }
+        }
+        item {
             Row(
-                Modifier.padding(bottom = 15.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
                     query,
                     { onQueryChange(it.take(200)) },
-                    placeholder = { Text("Search transactions", fontSize = 12.sp) },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    placeholder = { Text("Search transactions", fontSize = 14.sp) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), Muted) },
                     trailingIcon = {
                         if (query.isNotEmpty())
-                            IconButton({ onQueryChange("") }) {
-                                Icon(Icons.Outlined.Close, "Clear search")
+                            IconButton({ onQueryChange("") }, Modifier.size(28.dp)) {
+                                Icon(Icons.Outlined.Close, "Clear search", Modifier.size(16.dp))
                             }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f).testTag("transaction-search"),
                 )
-                RoundAction(Icons.Outlined.Add, "Add transaction", onAdd, tint = Lime)
+                RoundAction(
+                    Icons.Outlined.Filter,
+                    if (advanced) "Hide filters" else "More filters",
+                    { advanced = !advanced },
+                    tint = if (advancedCount > 0 || advanced) Lime else TextPrimary,
+                    size = 50.dp,
+                    badge = advancedCount,
+                )
             }
-        }
-        item {
             Row(
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 8.dp),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf(
-                        "all" to "All",
-                        "expense" to "Expenses",
-                        "income" to "Income",
-                        "transfer" to "Transfers",
+                listOf("all" to "All", "expense" to "Expenses", "income" to "Income", "transfer" to "Transfers").forEach { (value, label) ->
+                    FilterChip(filter == value, { onFilterChange(value) }, label = { Text(label, fontSize = 13.sp) })
+                }
+                if (category != null)
+                    InputChip(
+                        true,
+                        { onCategoryChange(null) },
+                        { Text(category, fontSize = 13.sp) },
+                        { Icon(Icons.Outlined.Close, "Remove category filter", Modifier.size(14.dp)) },
                     )
-                    .forEach { (value, label) ->
-                        FilterChip(
-                            filter == value,
-                            { onFilterChange(value) },
-                            label = { Text(label, fontSize = 12.sp) },
-                        )
-                    }
-            }
-            Row {
-                TextButton({ advanced = !advanced }) {
-                    Text(if (advanced) "Hide filters" else "More filters", fontSize = 11.sp)
-                }
-                TextButton({
-                    selecting = !selecting
-                    selected = arrayListOf()
-                }) {
-                    Text(if (selecting) "Done selecting" else "Select records", fontSize = 11.sp)
-                }
             }
         }
         if (advanced)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChoiceField(
-                        "Account",
-                        if (account.isEmpty()) "All accounts" else data.accountName(account),
-                        listOf("All accounts") + data.accounts.map { it.name },
-                        { value -> account = data.accounts.find { it.name == value }?.id.orEmpty() },
-                    )
-                    ChoiceField(
-                        "Sort",
-                        sort,
-                        listOf("Newest", "Oldest", "Highest amount", "Lowest amount"),
-                        { sort = it },
-                    )
-                    ChoiceField(
-                        "Statement status",
-                        status,
-                        listOf("All", "Cleared", "Pending"),
-                        { status = it },
-                    )
-                    Field("From date · YYYY-MM-DD", from, { from = it.take(10) })
-                    Field("To date · YYYY-MM-DD", to, { to = it.take(10) })
-                    Field("Minimum amount · optional", minAmount, { minAmount = it.take(32) })
-                    Field("Maximum amount · optional", maxAmount, { maxAmount = it.take(32) })
-                    Text(
-                        "Date ranges override the month selected above.",
-                        fontSize = 11.sp,
-                        color = Muted,
-                    )
-                    OutlinedButton(
-                        {
-                            try {
-                                require(from.isBlank() || validDate(from)) {
-                                    "Use YYYY-MM-DD for the start date."
-                                }
-                                require(to.isBlank() || validDate(to)) {
-                                    "Use YYYY-MM-DD for the end date."
-                                }
-                                require(from.isBlank() || to.isBlank() || from <= to) {
-                                    "Start date must come before end date."
-                                }
-                                fun bound(v: String): Long? =
-                                    if (v.isBlank()) null
-                                    else if (Regex("0+(?:[.,]0{0,2})?").matches(v.trim())) 0L
-                                    else parseAmount(v)
-                                val low = bound(minAmount)
-                                val high = bound(maxAmount)
-                                require(low == null || high == null || low <= high) {
-                                    "Minimum must not exceed maximum."
-                                }
-                                appliedFrom = from.trim()
-                                appliedTo = to.trim()
-                                appliedMin = low
-                                appliedMax = high
-                                advanced = false
-                                error = null
-                            } catch (e: Exception) {
-                                error = e.message
+                SurfaceCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Filters", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        ChoiceField(
+                            "Account",
+                            if (account.isEmpty()) "All accounts" else data.accountName(account),
+                            listOf("All accounts") + data.accounts.map { it.name },
+                            { value -> account = data.accounts.find { it.name == value }?.id.orEmpty() },
+                        )
+                        ChoiceField("Sort", sort, listOf("Newest", "Oldest", "Highest amount", "Lowest amount"), { sort = it })
+                        ChoiceField("Statement status", status, listOf("All", "Cleared", "Pending"), { status = it })
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.weight(1f)) { DateField("From", from, { from = it }) }
+                            Box(Modifier.weight(1f)) { DateField("To", to, { to = it }) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.weight(1f)) { Field("Min amount", minAmount, { minAmount = it.take(32) }) }
+                            Box(Modifier.weight(1f)) { Field("Max amount", maxAmount, { maxAmount = it.take(32) }) }
+                        }
+                        Text("A date range shows results across months.", fontSize = 12.sp, color = Muted)
+                        if (error != null) Text(error!!, color = ErrorColor, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SecondaryButton("Reset", { resetFilters() }, Modifier.weight(1f))
+                            Button(
+                                {
+                                    try {
+                                        require(from.isBlank() || validDate(from)) { "Use YYYY-MM-DD for the start date." }
+                                        require(to.isBlank() || validDate(to)) { "Use YYYY-MM-DD for the end date." }
+                                        require(from.isBlank() || to.isBlank() || from <= to) { "Start date must come before end date." }
+                                        fun bound(v: String): Long? =
+                                            if (v.isBlank()) null
+                                            else if (Regex("0+(?:[.,]0{0,2})?").matches(v.trim())) 0L
+                                            else parseAmount(v)
+                                        val low = bound(minAmount)
+                                        val high = bound(maxAmount)
+                                        require(low == null || high == null || low <= high) { "Minimum must not exceed maximum." }
+                                        appliedFrom = from.trim()
+                                        appliedTo = to.trim()
+                                        appliedMin = low
+                                        appliedMax = high
+                                        advanced = false
+                                        error = null
+                                    } catch (e: Exception) {
+                                        error = e.message
+                                    }
+                                },
+                                Modifier.weight(1f).heightIn(min = 50.dp),
+                                containerColor = Lime,
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                Text("Apply filters", color = OnAccent, fontWeight = FontWeight.SemiBold)
                             }
-                        },
-                        Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Apply date & amount filters")
+                        }
                     }
                 }
             }
-        if (category != null)
-            item {
-                InputChip(
-                    true,
-                    { onCategoryChange(null) },
-                    { Text(category, fontSize = 12.sp) },
-                    { Icon(Icons.Outlined.Close, "Remove category filter", Modifier.size(16.dp)) },
-                )
-            }
-        if (error != null) item { Text(error!!, color = ErrorColor, fontSize = 12.sp) }
         if (selecting)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${selected.size} selected", fontSize = 12.sp)
-                    TextButton({ selected = ArrayList(rows.map { it.id }) }) {
-                        Text("Select filtered records")
-                    }
-                    ChoiceField(
-                        "New category",
-                        bulkCategory,
-                        data.activeCategories(),
-                        { bulkCategory = it },
-                    )
-                    Text(
-                        "Recategorizing assigns the whole amount to one category and removes any splits. Transfers are left unchanged.",
-                        fontSize = 11.sp,
-                        color = Muted,
-                    )
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton(
-                            {
-                                if (!bulkBusy) {
-                                    bulkBusy = true
-                                    scope.launch {
-                                        try {
-                                            onBulkCategory(selected.toSet(), bulkCategory)
-                                            selected = arrayListOf()
-                                            error = null
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (e: Exception) {
-                                            error = e.message
-                                        } finally {
-                                            bulkBusy = false
+                SurfaceCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${selected.size} selected", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            TextButton({ selected = ArrayList(rows.map { it.id }) }) { Text("Select all ${rows.size}", fontSize = 13.sp) }
+                        }
+                        ChoiceField("Move to category", bulkCategory, data.activeCategories(), { bulkCategory = it })
+                        Text(
+                            "Recategorizing assigns the whole amount to one category and removes splits. Transfers are unchanged.",
+                            fontSize = 12.sp,
+                            color = Muted,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SecondaryButton(
+                                "Apply category",
+                                {
+                                    if (!bulkBusy) {
+                                        bulkBusy = true
+                                        scope.launch {
+                                            try {
+                                                onBulkCategory(selected.toSet(), bulkCategory)
+                                                selected = arrayListOf()
+                                                error = null
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                error = e.message
+                                            } finally {
+                                                bulkBusy = false
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            enabled = selected.isNotEmpty() && !bulkBusy,
-                        ) {
-                            Text("Apply category")
-                        }
-                        TextButton(
-                            { deleting = true },
-                            enabled = selected.isNotEmpty() && !bulkBusy,
-                        ) {
-                            Text("Delete selected", color = ExpenseRed)
+                                },
+                                Modifier.weight(1f),
+                                enabled = selected.isNotEmpty() && !bulkBusy,
+                            )
+                            SecondaryButton(
+                                "Delete selected",
+                                { deleting = true },
+                                Modifier.weight(1f),
+                                enabled = selected.isNotEmpty() && !bulkBusy,
+                                tint = ExpenseRed,
+                            )
                         }
                     }
                 }
             }
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     "${rows.size} transaction${if (rows.size == 1) "" else "s"}",
-                    Modifier.weight(1f).padding(vertical = 12.dp),
-                    fontSize = 11.sp,
+                    Modifier.weight(1f),
+                    fontSize = 12.sp,
                     color = Muted,
                 )
+                if (rows.isNotEmpty() && !data.hideBalances) {
+                    Text("+${money(moneyIn, data.currency)}", fontSize = 12.sp, color = IncomeGreen)
+                    Text("  ·  ", fontSize = 12.sp, color = Subtle)
+                    Text("−${money(moneyOut, data.currency)}", fontSize = 12.sp, color = Muted)
+                }
                 if (filtered && rows.isNotEmpty())
-                    TextButton(::resetFilters) { Text("Clear filters", fontSize = 11.sp) }
+                    TextButton(::resetFilters) { Text("Clear", fontSize = 12.sp) }
             }
         }
         if (rows.isEmpty())
             item {
-                EmptyState(
-                    "No transactions found",
-                    if (filtered) "Clear your filters or try another month."
-                    else "Add your first transaction for ${monthLabel(month)}.",
-                    Icons.Outlined.Search,
-                    action = if (filtered) "Clear filters" else "Add a transaction",
-                    onAction = if (filtered) ::resetFilters else onAdd,
-                )
+                SurfaceCard(Modifier.padding(16.dp)) {
+                    EmptyState(
+                        "No transactions found",
+                        if (filtered) "Clear your filters or try another month."
+                        else "Nothing recorded for ${monthLabel(month)} yet.",
+                        Icons.Outlined.Search,
+                        action = if (filtered) "Clear filters" else "Add a transaction",
+                        onAction = if (filtered) ::resetFilters else onAdd,
+                    )
+                }
             }
-        itemsIndexed(rows, key = { _, e -> e.id }) { index, entry ->
-            Column {
-                if (index > 0) HorizontalDivider(thickness = .5.dp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (selecting)
-                        Checkbox(
-                            entry.id in selected,
-                            { checked ->
-                                selected =
-                                    ArrayList(
-                                        if (checked) selected + entry.id else selected - entry.id
-                                    )
+        groups.forEachIndexed { groupIndex, (date, entries) ->
+            item(key = "header-$date-$groupIndex") {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    if (date.isNotEmpty())
+                        DayHeader(
+                            date,
+                            entries.sumOf {
+                                when (it.type) {
+                                    "income" -> it.amount
+                                    "expense" -> -it.amount
+                                    else -> 0L
+                                } - (it.fee?.amount ?: 0L)
                             },
+                            data.currency,
                         )
-                    EntryRows(
-                        listOf(entry),
+                    else Spacer(Modifier.height(10.dp))
+                }
+            }
+            // One lazy item per row keeps long days virtualized.
+            itemsIndexed(entries, key = { _, e -> e.id }) { index, entry ->
+                val top = if (index == 0) 22.dp else 0.dp
+                val bottom = if (index == entries.lastIndex) 22.dp else 0.dp
+                val shape = RoundedCornerShape(top, top, bottom, bottom)
+                Column(
+                    Modifier.padding(horizontal = 16.dp)
+                        .clip(shape)
+                        .background(Card)
+                ) {
+                    if (index > 0) RowDivider(if (selecting) 108.dp else 68.dp)
+                    EntryRow(
+                        entry,
                         data.currency,
                         { e ->
-                            if (selecting)
-                                selected =
-                                    ArrayList(
-                                        if (e.id in selected) selected - e.id else selected + e.id
-                                    )
+                            if (selecting) selected = ArrayList(if (e.id in selected) selected - e.id else selected + e.id)
                             else onEdit(e)
                         },
-                        Modifier.weight(1f).testTag("transaction-${entry.id}"),
-                        horizontalPadding = 0.dp,
+                        Modifier.testTag("transaction-${entry.id}"),
+                        showDate = date.isEmpty(),
+                        leading =
+                            if (selecting) {
+                                {
+                                    Checkbox(
+                                        entry.id in selected,
+                                        { checked -> selected = ArrayList(if (checked) selected + entry.id else selected - entry.id) },
+                                        Modifier.size(28.dp),
+                                    )
+                                }
+                            } else null,
                     )
                 }
             }
@@ -818,7 +942,7 @@ fun TransactionsScreen(
             { Text("Delete ${selected.size} transactions?") },
             {
                 Text(
-                    "Undo restores this batch while the message is visible. Tools keeps up to 200 recently deleted entries for 30 days."
+                    "You can undo right after deleting. Deleted entries also stay in More › Recently deleted for 30 days."
                 )
             },
             {
@@ -833,181 +957,231 @@ fun TransactionsScreen(
         )
 }
 
+/** Date text field with a calendar picker. */
+@Composable
+fun DateField(label: String, value: String, onChange: (String) -> Unit, tag: String = "") {
+    var calendar by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value,
+        { onChange(it.take(10)) },
+        label = { Text(label) },
+        placeholder = { Text("YYYY-MM-DD", fontSize = 13.sp) },
+        singleLine = true,
+        trailingIcon = {
+            IconButton({
+                focus.clearFocus()
+                calendar = true
+            }, Modifier.size(32.dp)) {
+                Icon(Icons.Outlined.Calendar, "Choose $label date", Modifier.size(18.dp), Muted)
+            }
+        },
+        modifier = Modifier.fillMaxWidth().then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier),
+    )
+    if (calendar)
+        BudgetDatePicker(
+            value.ifBlank { today().toString() },
+            { calendar = false },
+            {
+                onChange(it)
+                calendar = false
+            },
+        )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Budgets
+// ---------------------------------------------------------------------------------------------
+
 @Composable
 fun BudgetsScreen(
     data: BudgetData,
     month: String,
     onSet: (String) -> Unit,
     onCopyPrevious: (() -> Unit)? = null,
+    onMonth: (String) -> Unit = {},
+    onCategory: (String) -> Unit = {},
+    onPeriodSettings: () -> Unit = {},
 ) {
     var anchor by
         rememberSaveable(month) {
             mutableStateOf(
                 (if (month == currentMonth()) today()
-                    else
-                        kotlinx.datetime.LocalDate.parse(
-                            "$month-${data.payday.toString().padStart(2,'0')}"
-                        ))
+                    else LocalDate.parse("$month-${data.payday.toString().padStart(2, '0')}"))
                     .toString()
             )
         }
-    val period = data.period(kotlinx.datetime.LocalDate.parse(anchor))
+    val period = data.period(LocalDate.parse(anchor))
     val limits = data.limitsFor(period)
     val total = limits.values.sum()
     val spent = limits.keys.sumOf { data.periodSpending(period, it) }
+    val unplanned =
+        data.allCategories()
+            .filter { it !in limits }
+            .associateWith { data.periodSpending(period, it) }
+            .filterValues { it > 0 }
+    val isCurrent = today().toString().let { period.contains(it) }
+    val daysLeft = (period.end.toEpochDays() - today().toEpochDays()).toInt()
     Column(
-        Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .testTag("budgets-scroll")
-            .padding(horizontal = 21.dp)
-            .padding(top = 24.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("budgets-scroll"),
     ) {
-        if (data.budgetCycle != "monthly")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({
-                    anchor = period.start.minus(1, kotlinx.datetime.DateTimeUnit.DAY).toString()
-                }) {
-                    Icon(Icons.Outlined.ChevronLeft, "Previous budget period")
-                }
-                Text(period.label, Modifier.weight(1f), fontSize = 11.sp)
-                IconButton({ anchor = period.end.toString() }) {
-                    Icon(Icons.Outlined.ChevronRight, "Next budget period")
-                }
-            }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                if (data.budgetCycle == "monthly") "MONTHLY SPENDING PLAN"
-                else "${data.budgetCycle.uppercase()} SPENDING PLAN",
-                fontSize = 9.sp,
-                letterSpacing = 1.6.sp,
-                color = Muted,
-            )
-            AmountText(
-                displayMoney(spent, data.currency),
-                Modifier.fillMaxWidth(),
-                fontSize = 32.sp,
-            )
-            Text(
-                "of ${displayMoney(total, data.currency)} planned",
-                fontSize = 12.sp,
-                color = Muted,
-            )
-            Progress(
-                if (total > 0) spent.toFloat() / total else 0f,
-                color = if (spent > total && total > 0) Orange else Lime,
-            )
-            Text(
-                if (total == 0L) "Give every little bit a direction."
-                else if (spent > total)
-                    "${displayMoney(spent - total, data.currency)} over your planned limits"
-                else
-                    "${displayMoney(total - spent, data.currency)} remaining in planned categories",
-                fontSize = 11.sp,
-                color = if (spent > total && total > 0) Orange else Muted,
-            )
+        ScreenHeader(
+            "Budgets",
+            when (data.budgetCycle) {
+                "weekly" -> "Weekly plan"
+                "payday" -> "Pay-period plan · from day ${data.payday}"
+                else -> "Monthly plan"
+            },
+        ) {
+            RoundAction(Icons.Outlined.Tune, "Budget period settings", onPeriodSettings)
         }
-        HorizontalDivider(thickness = .5.dp)
-        Column {
-            SectionHeader(
-                "Your categories",
-                "Set limits",
-                { onSet(period.key) },
-                horizontalPadding = 0.dp,
-            )
-            if (limits.isEmpty())
-                EmptyState(
-                    "Plan a little. Breathe easier.",
-                    "Set a limit for groceries, transport, or anything else.",
-                    action = "Create a budget",
-                    onAction = { onSet(period.key) },
-                )
-            if (limits.isEmpty() && onCopyPrevious != null)
-                OutlinedButton(onCopyPrevious, Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Use last month's limits", fontSize = 12.sp)
+        if (data.budgetCycle == "monthly") MonthBar(month, onMonth)
+        else
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    .clip(CircleShape)
+                    .background(CardHigh)
+                    .border(1.dp, Hairline, CircleShape),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton({ anchor = period.start.minus(1, DateTimeUnit.DAY).toString() }, Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.ChevronLeft, "Previous budget period", Modifier.size(16.dp))
                 }
-            limits.forEach { (category, limit) ->
-                val used = data.periodSpending(period, category)
-                Column(
-                    Modifier.fillMaxWidth()
-                        .testTag("budget-category-$category")
-                        .clickable(role = Role.Button, onClick = { onSet(period.key) })
-                        .padding(vertical = 15.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val stacked =
-                        LocalDensity.current.fontScale >= 1.3f ||
-                            displayMoney(used, data.currency).length > 16 ||
-                            displayMoney(limit, data.currency).length > 16
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CategoryMark(category)
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(category, fontSize = 14.sp)
-                            if (!stacked)
-                                AmountText(
-                                    displayMoney(used, data.currency),
-                                    Modifier.fillMaxWidth().testTag("budget-spent-$category"),
-                                    fontSize = 20.sp,
-                                )
-                        }
-                        if (!stacked)
-                            Column(
-                                Modifier.width(100.dp),
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Text("Planned", fontSize = 10.sp, color = Muted)
-                                AmountText(
-                                    displayMoney(limit, data.currency),
-                                    Modifier.widthIn(max = 100.dp),
-                                    fontSize = 12.sp,
-                                    color = Muted,
-                                )
-                            }
-                        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Muted)
-                    }
-                    if (stacked) {
-                        AmountText(
-                            displayMoney(used, data.currency),
-                            Modifier.fillMaxWidth().testTag("budget-spent-$category"),
-                            fontSize = 22.sp,
-                        )
-                        Text(
-                            "of ${displayMoney(limit, data.currency)}",
-                            fontSize = 11.sp,
-                            color = Muted,
-                        )
-                    }
-                    Progress(used.toFloat() / limit, color = if (used > limit) Orange else Lime)
-                    Text(
-                        "${displayMoney(kotlin.math.abs(limit - used), data.currency)} ${if (used > limit) "over limit" else "left to spend"}",
-                        fontSize = 11.sp,
-                        color = if (used > limit) Orange else Muted,
-                    )
+                Text(period.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                IconButton({ anchor = period.end.toString() }, Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.ChevronRight, "Next budget period", Modifier.size(16.dp))
                 }
-                HorizontalDivider(thickness = .5.dp)
             }
+        Column(
+            Modifier.padding(horizontal = 16.dp).padding(top = 12.dp, bottom = ScreenBottom),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Summary
+            SurfaceCard(Modifier.reveal(0)) {
+                val color = budgetColor(spent, total, Lime)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Ring(if (total > 0) spent.toFloat() / total else 0f, color, Modifier.size(104.dp), 10.dp) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (total > 0) "${(spent * 100 / total).coerceAtMost(999)}%" else "—", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            Text("used", fontSize = 11.sp, color = Muted)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Spent", fontSize = 12.sp, color = Muted)
+                        AmountText(displayMoney(spent, data.currency), Modifier.fillMaxWidth(), fontSize = 26.sp)
+                        Text("of ${displayMoney(total, data.currency)} planned", fontSize = 13.sp, color = Muted)
+                    }
+                }
+                if (total > 0) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile(
+                            if (spent > total) "Over plan" else "Remaining",
+                            displayMoney(abs(total - spent), data.currency),
+                            Modifier.weight(1f),
+                            valueColor = if (spent > total) ExpenseRed else TextPrimary,
+                        )
+                        if (isCurrent && daysLeft > 0 && spent < total)
+                            StatTile("Per day · $daysLeft days left", displayMoney((total - spent) / daysLeft, data.currency), Modifier.weight(1f), valueColor = Lime)
+                        else StatTile("Categories", limits.size.toString(), Modifier.weight(1f))
+                    }
+                }
+            }
+
+            Column {
+                SectionHeader("Categories", if (limits.isEmpty()) null else "Edit limits", { onSet(period.key) })
+                Spacer(Modifier.height(6.dp))
+                if (limits.isEmpty())
+                    SurfaceCard {
+                        EmptyState(
+                            "No budget for this period",
+                            "Set a limit for groceries, transport, or anything else and track it as you spend.",
+                            Icons.Outlined.ReceiptLong,
+                            action = "Create a budget",
+                            onAction = { onSet(period.key) },
+                        )
+                        if (onCopyPrevious != null)
+                            SecondaryButton("Use last month's limits", onCopyPrevious, Modifier.fillMaxWidth(), icon = Icons.Outlined.ContentCopy)
+                    }
+                else
+                    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                        limits.entries.sortedByDescending { (c, l) -> data.periodSpending(period, c).toDouble() / l }.forEachIndexed { index, (category, limit) ->
+                            if (index > 0) RowDivider(16.dp)
+                            BudgetRow(data, category, data.periodSpending(period, category), limit) { onSet(period.key) }
+                        }
+                    }
+            }
+
+            if (unplanned.isNotEmpty())
+                Column {
+                    SectionHeader("Not budgeted")
+                    Spacer(Modifier.height(6.dp))
+                    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                        unplanned.entries.sortedByDescending { it.value }.forEachIndexed { i, (category, amount) ->
+                            if (i > 0) RowDivider()
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onCategory(category) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CategoryMark(category)
+                                Text(category, Modifier.weight(1f), fontSize = 14.sp)
+                                AmountText(displayMoney(amount, data.currency), Modifier.widthIn(max = 130.dp), fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
         }
     }
 }
 
 @Composable
-private fun CategoryMark(category: String) {
-    Box(
-        Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = .055f)),
-        contentAlignment = Alignment.Center,
+private fun BudgetRow(data: BudgetData, category: String, used: Long, limit: Long, onClick: () -> Unit) {
+    val color = budgetColor(used, limit, Lime)
+    Column(
+        Modifier.fillMaxWidth()
+            .testTag("budget-category-$category")
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(categoryIcon(category), null, Modifier.size(20.dp), categoryColor(category))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CategoryMark(category)
+            Column(Modifier.weight(1f)) {
+                Text(category, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val usedText = displayMoney(used, data.currency)
+                val limitText = displayMoney(limit, data.currency)
+                if (usedText.length + limitText.length <= 26 && LocalDensity.current.fontScale < 1.3f)
+                    AmountText(
+                        "$usedText of $limitText",
+                        Modifier.fillMaxWidth().testTag("budget-spent-$category"),
+                        fontSize = 13.sp,
+                        weight = FontWeight.Normal,
+                        color = Muted,
+                    )
+                else {
+                    // Long amounts get a line each so nothing is clipped at large text sizes.
+                    AmountText(usedText, Modifier.fillMaxWidth().testTag("budget-spent-$category"), fontSize = 13.sp, weight = FontWeight.Normal, color = Muted, minFontSize = 7.sp)
+                    AmountText("of $limitText", Modifier.fillMaxWidth(), fontSize = 12.sp, weight = FontWeight.Normal, color = Subtle, minFontSize = 7.sp)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                AmountText(
+                    displayMoney(abs(limit - used), data.currency),
+                    Modifier.widthIn(max = 120.dp),
+                    fontSize = 14.sp,
+                    color = if (used > limit) ExpenseRed else TextPrimary,
+                )
+                Text(if (used > limit) "over" else "left", fontSize = 11.sp, color = if (used > limit) ExpenseRed else Muted)
+            }
+        }
+        Progress(used.toFloat() / limit, color = color)
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Insights
+// ---------------------------------------------------------------------------------------------
 
 @Composable
 fun AnalyticsScreen(
@@ -1017,46 +1191,47 @@ fun AnalyticsScreen(
     onAll: () -> Unit,
     onCategory: (String) -> Unit,
     onFees: () -> Unit = {},
+    onMonth: (String) -> Unit = {},
 ) {
     val totals = totals(data, month)
+    val previous = totals(data, shiftMonth(month, -1))
     val expenses =
-        data.transactions.filter {
-            (it.type == "expense" || (it.fee?.amount ?: 0) > 0) && it.date.startsWith(month)
-        }
+        data.transactions.filter { (it.type == "expense" || (it.fee?.amount ?: 0) > 0) && it.date.startsWith(month) }
     val daily = dailyValues(data.transactions, month)
-    Column(
-        Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .testTag("analytics-scroll")
-            .padding(horizontal = 21.dp)
-            .padding(top = 24.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Spending Overview", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("Total spent this month", fontSize = 11.sp, color = Muted)
-            AmountText(
-                displayMoney(totals.spent, data.currency),
-                Modifier.fillMaxWidth().testTag("analytics-total"),
-                fontSize = 32.sp,
-            )
-            Text(
-                if (totals.income > 0)
-                    "${(totals.spent * 100.0 / totals.income).roundToInt()}% of income spent"
-                else "Add income to see your spending ratio",
-                fontSize = 11.sp,
-                color = Muted,
-            )
-            SpendingLine(daily, Modifier.fillMaxWidth().height(140.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                (0..4)
-                    .map { (daily.lastIndex * it / 4.0).roundToInt() + 1 }
-                    .forEachIndexed { index, day ->
+    val isCurrent = month == currentMonth()
+    val elapsed = if (isCurrent) today().day else daily.size
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("analytics-scroll")) {
+        ScreenHeader("Insights")
+        MonthBar(month, onMonth)
+        Column(
+            Modifier.padding(horizontal = 16.dp).padding(top = 12.dp, bottom = ScreenBottom),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            SurfaceCard(Modifier.reveal(0)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Spending Overview", fontSize = 13.sp, color = Muted)
+                        AmountText(displayMoney(totals.spent, data.currency), Modifier.fillMaxWidth().testTag("analytics-total"), fontSize = 30.sp)
+                    }
+                    if (previous.spent > 0) {
+                        val change = ((totals.spent - previous.spent) * 100.0 / previous.spent).roundToInt()
+                        Pill(
+                            "${if (change > 0) "↑" else if (change < 0) "↓" else ""} ${abs(change)}% vs last month",
+                            if (change > 0) ExpenseRed else IncomeGreen,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                val todayIndex = if (isCurrent) today().day - 1 else null
+                DailyBars(daily, todayIndex, Modifier.fillMaxWidth().height(120.dp))
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    (0..4).map { (daily.lastIndex * it / 4.0).roundToInt() + 1 }.forEachIndexed { index, day ->
                         Text(
                             day.toString(),
                             Modifier.weight(1f).testTag("chart-day-$index"),
-                            fontSize = 10.sp,
-                            color = Muted,
+                            fontSize = 11.sp,
+                            color = Subtle,
                             textAlign =
                                 when (index) {
                                     0 -> TextAlign.Start
@@ -1065,246 +1240,203 @@ fun AnalyticsScreen(
                                 },
                         )
                     }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Daily average", displayMoney(if (elapsed > 0) totals.spent / elapsed else 0, data.currency), Modifier.weight(1f))
+                    if (isCurrent && elapsed in 1 until daily.size && totals.spent > 0)
+                        StatTile("Projected", displayMoney(totals.spent * daily.size / elapsed, data.currency), Modifier.weight(1f))
+                    else StatTile("Last month", displayMoney(previous.spent, data.currency), Modifier.weight(1f))
+                }
             }
-            Text("Daily expenses · ${monthLabel(month)}", fontSize = 10.sp, color = Muted)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Income", fontSize = 11.sp, color = Muted)
-                AmountText(
-                    displayMoney(totals.income, data.currency),
-                    Modifier.fillMaxWidth(),
-                    fontSize = 18.sp,
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val net = totals.income - totals.spent
+                StatTile("Income", displayMoney(totals.income, data.currency), Modifier.weight(1f), Icons.Outlined.SouthWest, IncomeGreen)
+                StatTile(
+                    "Net this month",
+                    displayMoney(net, data.currency),
+                    Modifier.weight(1f),
+                    Icons.Outlined.Sparkle,
+                    Lime,
+                    valueColor = if (net < 0) ExpenseRed else IncomeGreen,
                 )
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Net this month", fontSize = 11.sp, color = Muted)
-                AmountText(
-                    displayMoney(totals.income - totals.spent, data.currency),
-                    Modifier.fillMaxWidth(),
-                    fontSize = 18.sp,
-                    color = if (totals.income < totals.spent) Orange else Lime,
+            if (totals.income > 0)
+                Text(
+                    "${(totals.spent * 100.0 / totals.income).roundToInt()}% of income spent" +
+                        if (totals.income > totals.spent) " · you kept ${((totals.income - totals.spent) * 100.0 / totals.income).roundToInt()}%" else "",
+                    Modifier.padding(horizontal = 6.dp),
+                    fontSize = 12.sp,
+                    color = Muted,
                 )
-            }
-        }
-        val feeRows = data.transactions.filter { it.date.startsWith(month) && it.fee != null }
-        ToolRow(
-            "Transaction fees",
-            "${feeRows.size} transactions with fees · ${feeRows.count { it.fee?.confirmed == false }} unconfirmed estimates",
-            onFees,
-        ) {
-            AmountText(
-                displayMoney(feeRows.sumOf { it.fee?.amount ?: 0L }, data.currency),
-                Modifier.fillMaxWidth(),
-                fontSize = 24.sp,
-                color = ExpenseRed,
-            )
-            Text("View by type and amount band", fontSize = 11.sp, color = Lime)
-        }
-        val previous = totals(data, shiftMonth(month, -1))
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("Compared with last month", fontSize = 13.sp)
-            Text(
-                "${displayMoney(previous.spent, data.currency)} spent in ${monthLabel(shiftMonth(month, -1))}",
-                fontSize = 11.sp,
-                color = Muted,
-            )
-            val change = totals.spent - previous.spent
-            Text(
-                if (previous.spent == 0L) "No prior spending to compare"
-                else
-                    "${displayMoney(kotlin.math.abs(change), data.currency)} ${if (change > 0) "more" else "less"} spent",
-                fontSize = 12.sp,
-                color = if (change > 0) ExpenseRed else IncomeGreen,
-            )
-            val upcoming =
-                data.recurring
-                    .filter {
-                        it.active &&
-                            it.type == "expense" &&
-                            it.nextDate.startsWith(month) &&
-                            it.nextDate >= today().toString()
-                    }
-                    .sumOf { it.amount + (it.fee?.amount ?: 0) }
-            Text(
-                "Next scheduled expenses in this month: ${displayMoney(upcoming, data.currency)}",
-                fontSize = 11.sp,
-                color = Muted,
-            )
-        }
-        HorizontalDivider(thickness = .5.dp)
-        if (expenses.isNotEmpty())
-            Column {
-                SectionHeader("Where it went", horizontalPadding = 0.dp)
-                data
-                    .allCategories()
-                    .filter { (totals.byCategory[it] ?: 0) > 0 }
-                    .sortedByDescending { totals.byCategory[it] }
-                    .forEach { category ->
-                        val amount = totals.byCategory[category] ?: 0
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .testTag("analytics-category-$category")
-                                .clickable(role = Role.Button) { onCategory(category) }
-                                .padding(vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+
+            if (expenses.isNotEmpty()) {
+                val shares =
+                    data.allCategories()
+                        .map { it to (totals.byCategory[it] ?: 0L) }
+                        .filter { it.second > 0 }
+                        .sortedByDescending { it.second }
+                Column {
+                    SectionHeader("Where it went")
+                    Spacer(Modifier.height(6.dp))
+                    SurfaceCard(padding = PaddingValues(top = 18.dp, bottom = 4.dp)) {
+                        Donut(
+                            shares.map { categoryColor(it.first) to it.second },
+                            Modifier.size(150.dp).align(Alignment.CenterHorizontally),
                         ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("${shares.size} categories", fontSize = 11.sp, color = Muted)
+                                AmountText(displayMoney(totals.spent, data.currency), Modifier.widthIn(max = 104.dp), fontSize = 15.sp)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        shares.forEachIndexed { i, (category, amount) ->
+                            if (i > 0) RowDivider()
                             Row(
+                                Modifier.fillMaxWidth()
+                                    .testTag("analytics-category-$category")
+                                    .clickable(role = Role.Button) { onCategory(category) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 CategoryMark(category)
-                                Text(category, Modifier.weight(1f), fontSize = 13.sp)
-                                Text(
-                                    "${(amount * 100.0 / totals.spent).roundToInt()}%",
-                                    fontSize = 12.sp,
-                                    color = Muted,
-                                )
-                                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Muted)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row {
+                                        Text(category, Modifier.weight(1f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        AmountText(displayMoney(amount, data.currency), Modifier.widthIn(max = 130.dp), fontSize = 14.sp)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Progress(amount.toFloat() / totals.spent, Modifier.weight(1f), categoryColor(category), 4.dp)
+                                        Text(
+                                            "${(amount * 100.0 / totals.spent).roundToInt()}%",
+                                            Modifier.width(44.dp),
+                                            fontSize = 12.sp,
+                                            color = Muted,
+                                            textAlign = TextAlign.End,
+                                        )
+                                    }
+                                }
                             }
-                            AmountText(
-                                displayMoney(amount, data.currency),
-                                Modifier.fillMaxWidth(),
-                                fontSize = 18.sp,
-                            )
-                            Progress(
-                                amount.toFloat() / totals.spent,
-                                color = categoryColor(category),
+                        }
+                    }
+                }
+            }
+
+            val feeRows = data.transactions.filter { it.date.startsWith(month) && it.fee != null }
+            if (feeRows.isNotEmpty() || data.currency == "KES")
+                SurfaceCard(onClick = onFees) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IconBadge(Icons.Outlined.ReceiptLong, Orange)
+                        Column(Modifier.weight(1f)) {
+                            Text("Transaction fees", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${feeRows.size} with fees · ${feeRows.count { it.fee?.confirmed == false }} estimated",
+                                fontSize = 12.sp,
+                                color = Muted,
                             )
                         }
-                        HorizontalDivider(thickness = .5.dp)
+                        AmountText(displayMoney(feeRows.sumOf { it.fee?.amount ?: 0L }, data.currency), Modifier.widthIn(max = 120.dp), fontSize = 15.sp, color = ExpenseRed)
                     }
+                }
+
+            Column(Modifier.testTag("analytics-recent")) {
+                SectionHeader("Largest expenses", "See all", onAll)
+                Spacer(Modifier.height(6.dp))
+                SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                    if (expenses.isEmpty())
+                        EmptyState("Nothing to analyse yet", "Add expenses to reveal your spending patterns.", Icons.Outlined.BarChart)
+                    else EntryRows(expenses.sortedByDescending { it.amount + (it.fee?.amount ?: 0L) }.take(5), data.currency, onEdit)
+                }
             }
-        Column(Modifier.testTag("analytics-recent")) {
-            SectionHeader("Spending Transactions", "See all", onAll, horizontalPadding = 0.dp)
-            if (expenses.isEmpty())
-                EmptyState(
-                    "Your story starts here.",
-                    "Add expenses to reveal your spending patterns.",
-                    Icons.Outlined.BarChart,
-                )
-            else
-                EntryRows(
-                    expenses.asReversed().sortedByDescending { it.date }.take(3),
-                    data.currency,
-                    onEdit,
-                    horizontalPadding = 0.dp,
-                )
         }
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// More
+// ---------------------------------------------------------------------------------------------
+
 @Composable
-fun SettingsScreen(
-    data: BudgetData,
-    busy: Boolean,
-    onSave: (String, String) -> Unit,
-    onExport: () -> Unit,
-    onImport: () -> Unit,
-    onReset: () -> Unit,
-    onAppearance: (String, Boolean) -> Unit,
-    onTools: (String) -> Unit = {},
-) {
-    var name by rememberSaveable(data.name) { mutableStateOf(data.name) }
-    var currency by rememberSaveable(data.currency) { mutableStateOf(data.currency) }
-    Column(
-        Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .testTag("settings-scroll")
-            .imePadding()
-            .padding(horizontal = 21.dp)
-            .padding(top = 24.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(26.dp),
-    ) {
-        ToolRow(
-            "Planning & tools",
-            "Accounts, scheduled payments, goals, categories, privacy, and data tools.",
-            { onTools("Tools") },
-        )
-        AppearancePanel(data, busy, onAppearance)
-        HorizontalDivider(thickness = .5.dp)
+fun MoreScreen(data: BudgetData, onOpen: (String) -> Unit, showWidget: Boolean = false) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("settings-scroll")) {
+        ScreenHeader("More")
         Column(
-            Modifier.testTag("settings-profile"),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = ScreenBottom),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Your profile", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(
-                name,
-                { name = it.take(50) },
-                enabled = !busy,
-                singleLine = true,
-                label = { Text("Name") },
-                shape = RoundedCornerShape(13.dp),
-                modifier = Modifier.fillMaxWidth().testTag("settings-name"),
-            )
-            ChoiceField(
-                "Display currency",
-                currency,
-                currencies,
-                { currency = it },
-                enabled = !busy,
-            )
-            Text(
-                "Changing currency changes the symbol only. Amounts are not converted.",
-                fontSize = 11.sp,
-                lineHeight = 18.sp,
-                color = Muted,
-            )
-            PrimaryButton(
-                "Save preferences",
-                { onSave(name.trim().ifEmpty { "Friend" }, currency) },
-                enabled = !busy,
-            )
-        }
-        HorizontalDivider(thickness = .5.dp)
-        Column {
-            Text("Your data, your control.", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Stored privately on this device. Backups contain readable financial records; keep them somewhere private.",
-                fontSize = 12.sp,
-                lineHeight = 21.sp,
-                color = Muted,
-            )
-            Spacer(Modifier.height(14.dp))
-            listOf(
-                    Triple(Icons.Outlined.FileDownload, "Export backup", onExport),
-                    Triple(Icons.Outlined.FileUpload, "Restore backup", onImport),
-                    Triple(Icons.Outlined.DeleteOutline, "Reset all data", onReset),
-                )
-                .forEach { (icon, label, action) ->
-                    TextButton(
-                        action,
-                        Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                        enabled = !busy,
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        Icon(
-                            icon,
-                            null,
-                            Modifier.size(20.dp),
-                            tint = if (label.startsWith("Reset")) Orange else Lime,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            label,
-                            Modifier.weight(1f),
-                            textAlign = TextAlign.Start,
-                            color = if (label.startsWith("Reset")) Orange else Color.White,
-                            fontSize = 13.sp,
-                        )
-                        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(17.dp), Muted)
+            SurfaceCard(onClick = { onOpen("Profile") }, modifier = Modifier.testTag("settings-profile")) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(Lime.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+                        Text(data.name.take(1).uppercase(), fontSize = 20.sp, color = Lime, fontWeight = FontWeight.SemiBold)
                     }
-                    HorizontalDivider(thickness = .5.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(data.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${data.currency} · ${data.transactions.size} transactions", fontSize = 12.sp, color = Muted)
+                    }
+                    Text("Edit", fontSize = 13.sp, color = Lime, fontWeight = FontWeight.SemiBold)
                 }
+            }
+            GroupLabel("Money")
+            SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                NavRow(Icons.Outlined.Bank, "Accounts", "${data.accounts.count { !it.archived }} active · balances & transfers") { onOpen("Accounts") }
+                RowDivider()
+                NavRow(Icons.Outlined.Repeat, "Bills & recurring", if (data.recurring.isEmpty()) "Rent, subscriptions, salary" else "${data.recurring.count { it.active }} scheduled") { onOpen("Payments") }
+                RowDivider()
+                NavRow(Icons.Outlined.Target, "Savings goals", if (data.goals.isEmpty()) "Save towards something" else "${data.goals.size} goals") { onOpen("Goals") }
+                RowDivider()
+                NavRow(Icons.Outlined.Tag, "Categories", "Rename, reorder, archive") { onOpen("Categories") }
+            }
+            GroupLabel("Insights")
+            SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                val alerts = data.alerts().size
+                NavRow(Icons.Outlined.NotificationsNone, "Alerts", if (alerts == 0) "All clear" else "$alerts need attention") { onOpen("Alerts") }
+                RowDivider()
+                NavRow(Icons.Outlined.ReceiptLong, "Transaction fees", "M-Pesa and other fees by type") { onOpen("Fees") }
+            }
+            GroupLabel("Preferences")
+            SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                NavRow(Icons.Outlined.Palette, "Appearance", "Accent color and background") { onOpen("Appearance") }
+                RowDivider()
+                NavRow(
+                    Icons.Outlined.CalendarMonth,
+                    "Budget period",
+                    when (data.budgetCycle) {
+                        "weekly" -> "Weekly"
+                        "payday" -> "Payday · day ${data.payday}"
+                        else -> "Monthly"
+                    } + if (data.rollover) " · rollover on" else "",
+                ) { onOpen("Period") }
+                RowDivider()
+                NavRow(Icons.Outlined.Shield, "Privacy & security", "App lock, hidden balances, reminders") { onOpen("Preferences") }
+                if (showWidget) {
+                    RowDivider()
+                    NavRow(Icons.Outlined.GridView, "Quick-entry widget", "Add an expense shortcut to your home screen") { onOpen("Widget") }
+                }
+            }
+            GroupLabel("Data")
+            SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                NavRow(
+                    Icons.Outlined.Cloud,
+                    "Backup & restore",
+                    data.lastBackupDate?.let { "Last backup ${friendlyDate(it)}" } ?: "Export, import, CSV",
+                ) { onOpen("Data") }
+                RowDivider()
+                NavRow(Icons.Outlined.Bookmark, "Templates", if (data.templates.isEmpty()) "Reuse common transactions" else "${data.templates.size} saved") { onOpen("Templates") }
+                RowDivider()
+                NavRow(Icons.Outlined.History, "Recently deleted", if (data.deleted.isEmpty()) "Nothing deleted" else "${data.deleted.size} recoverable") { onOpen("Deleted") }
+            }
+            SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                NavRow(Icons.Outlined.DeleteOutline, "Reset all data", "Erase this ledger from the device", ExpenseRed, ExpenseRed) { onOpen("Reset") }
+            }
+            Text(
+                "Verdant Budget 4.0 · stored privately on this device",
+                fontSize = 11.sp,
+                color = Subtle,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().testTag("settings-footer").padding(vertical = 12.dp),
+            )
         }
-        Text(
-            "Verdant Budget · 3.0.0\nRoom for what matters.",
-            fontSize = 10.sp,
-            lineHeight = 22.sp,
-            color = Muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().testTag("settings-footer").padding(vertical = 12.dp),
-        )
     }
 }
