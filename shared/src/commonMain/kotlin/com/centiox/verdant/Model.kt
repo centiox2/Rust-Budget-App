@@ -110,6 +110,9 @@ data class BudgetData(
     val smsSince: String? = null,
     /** Payee name → category learned from the user's corrections. */
     val payeeCategories: Map<String, String> = emptyMap(),
+    /** Latest M-Pesa balance stated in a confirmation SMS, and the day it was reported. */
+    val mpesaReported: Long? = null,
+    val mpesaReportedOn: String? = null,
 )
 
 data class Totals(
@@ -151,12 +154,12 @@ fun currencySymbol(currency: String): String =
         "GBP" -> "£"
         "INR" -> "₹"
         "NGN" -> "₦"
-        "ZAR" -> "R "
+        "ZAR" -> "R\u00A0"
         "CAD" -> "CA$"
         "AUD" -> "A$"
-        "UGX" -> "USh "
-        "TZS" -> "TSh "
-        else -> "KES "
+        "UGX" -> "USh\u00A0"
+        "TZS" -> "TSh\u00A0"
+        else -> "KES\u00A0"
     }
 
 fun money(value: Long, currency: String): String {

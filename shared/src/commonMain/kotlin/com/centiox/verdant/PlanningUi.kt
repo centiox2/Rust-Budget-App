@@ -11,6 +11,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -157,6 +160,7 @@ val planningTitles =
         "Appearance" to "Appearance",
         "Templates" to "Templates",
         "Deleted" to "Recently deleted",
+        "Review" to "Categorise payments",
     )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -242,7 +246,7 @@ fun PlanningScreen(
                         AmountText(displayMoney(data.accounts.sumOf { data.accountBalance(it.id) }, data.currency), Modifier.fillMaxWidth(), fontSize = 28.sp)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PrimaryButton("Add account", { edit("account") }, Modifier.weight(1f), icon = Icons.Outlined.Add)
+                            PrimaryButton("Add account", { edit("account") }, Modifier.weight(1f))
                             SecondaryButton(
                                 "Transfer",
                                 {
@@ -250,7 +254,6 @@ fun PlanningScreen(
                                 },
                                 Modifier.weight(1f),
                                 enabled = active.size > 1,
-                                icon = Icons.Outlined.SwapHoriz,
                             )
                         }
                     }
@@ -276,6 +279,37 @@ fun PlanningScreen(
                                 }
                                 AmountText(displayMoney(data.accountBalance(account.id), data.currency), Modifier.widthIn(max = 140.dp), fontSize = 16.sp)
                             }
+                            val drift = if (account.id == data.mpesaAccount()?.id) data.mpesaDrift() else null
+                            if (drift != null && data.mpesaReportedOn != null)
+                                Column(
+                                    Modifier.padding(top = 10.dp)
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (drift == 0L) IncomeGreen.copy(alpha = .08f) else Orange.copy(alpha = .1f))
+                                        .padding(12.dp)
+                                        .testTag("mpesa-balance-check"),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        if (drift == 0L) "Matches your last M-Pesa message (${friendlyDate(data.mpesaReportedOn)})"
+                                        else "Your M-Pesa message on ${friendlyDate(data.mpesaReportedOn)} says ${displayMoney(data.mpesaReported ?: 0, data.currency)} — ${displayMoney(kotlin.math.abs(drift), data.currency)} ${if (drift > 0) "more" else "less"} than here.",
+                                        fontSize = 12.sp,
+                                        color = if (drift == 0L) IncomeGreen else Orange,
+                                    )
+                                    if (drift != 0L)
+                                        TextButton(
+                                            {
+                                                act {
+                                                    update { d ->
+                                                        d.copy(accounts = d.accounts.map { if (it.id == account.id) it.copy(openingBalance = (it.openingBalance + (d.mpesaDrift() ?: 0)).coerceIn(-MAX_AMOUNT, MAX_AMOUNT)) else it })
+                                                    }
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(0.dp),
+                                        ) {
+                                            Text("Match M-Pesa balance", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                }
                             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) {
                                 TextButton({ edit("account", account.id) }) { Text("Edit") }
                                 TextButton({ edit("reconcile", account.id) }) { Text("Reconcile") }
@@ -451,6 +485,7 @@ fun PlanningScreen(
                     }
                     FeeReport(data, onExport)
                 }
+                "Review" -> ReviewPage(data, update, ::act)
                 "FeeRates" -> FeeRatesPage(data, update, ::act)
                 "Sms" -> SmsPage(data, update, platform, onMessage, ::act)
                 "Appearance" ->
@@ -725,7 +760,7 @@ private fun SmsPage(
         GroupLabel("Import messages from")
         SegmentedControl(
             listOf(
-                "month" to "This month",
+                "month" to "1 month",
                 "quarter" to "3 months",
                 "year" to "12 months",
             ),
@@ -1287,5 +1322,54 @@ internal fun ProfileEditor(
             fontSize = 12.sp,
             color = Muted,
         )
+    }
+}
+
+
+@Composable
+private fun ReviewPage(
+    data: BudgetData,
+    update: suspend ((BudgetData) -> BudgetData) -> Unit,
+    act: (suspend () -> Unit) -> Unit,
+) {
+    val pending = data.needsReview()
+    val payees = pending.groupBy { it.title.lowercase() }.values.toList()
+    Text(
+        "Tap a category for each payee. Every payment to that payee — now and in future — goes there.",
+        Modifier.padding(horizontal = 4.dp),
+        fontSize = 12.sp,
+        color = Muted,
+        lineHeight = 17.sp,
+    )
+    if (payees.isEmpty())
+        SurfaceCard { EmptyState("All caught up", "Every M-Pesa payment has a category.", Icons.Outlined.Check) }
+    payees.forEach { rows ->
+        val latest = rows.first()
+        SurfaceCard(Modifier.testTag("review-${latest.id}")) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconBadge(if (latest.type == "income") Icons.Outlined.SouthWest else Icons.Outlined.NorthEast, if (latest.type == "income") IncomeGreen else ExpenseRed)
+                Column(Modifier.weight(1f)) {
+                    Text(latest.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${rows.size} payment${if (rows.size == 1) "" else "s"} · last ${relativeDay(latest.date)}",
+                        fontSize = 12.sp,
+                        color = Muted,
+                    )
+                }
+                AmountText(displayMoney(rows.sumOf { it.amount }, data.currency), Modifier.widthIn(max = 120.dp), fontSize = 15.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (data.activeCategories().filter { it != FEE_CATEGORY && it != "Other" } + "Other").forEach { c ->
+                    FilterChip(
+                        false,
+                        { act { update { it.categorisePayee(latest.title, c) } } },
+                        { Text(if (c == "Other") "Keep as Other" else c, fontSize = 13.sp) },
+                        Modifier.semantics { contentDescription = "File ${latest.title} under $c" },
+                        leadingIcon = { Icon(categoryIcon(c), null, Modifier.size(16.dp), categoryColor(c)) },
+                    )
+                }
+            }
+        }
     }
 }

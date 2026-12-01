@@ -72,6 +72,8 @@ class MpesaSmsTest {
         assertTrue(ledger.accounts.any { it.kind == "Cash" })
         // Opening balance aligns the account with the latest SMS balance (Ksh3,314.00).
         assertEquals(331400, ledger.accountBalance(mpesa.id))
+        assertEquals(1, ledger.accounts.count { it.kind == "M-Pesa" })
+        assertFalse(ledger.accounts.any { it.name == "Main account" })
         val kplc = ledger.transactions.single { it.id == "mpesa-tkl2bcde3f" }
         assertEquals("Utilities", kplc.category)
         assertEquals(3300, kplc.fee!!.amount)
@@ -148,5 +150,36 @@ class MpesaSmsTest {
         // Only the 1,000 send and its 13 fee count as spending; savings moves do not.
         assertEquals(101300, month.spent)
         assertEquals(0, month.income)
+    }
+}
+
+class MpesaHelpersTest {
+    private val base = BudgetData(name = "A", currency = "KES", onboarded = true)
+
+    @Test
+    fun feeTipSuggestsTrimmingJustOverABand() {
+        // KES 1,005 costs 23; KES 1,000 costs 13.
+        val tip = base.feeTip("Send to M-Pesa", 100500)!!
+        assertEquals(100000, tip.amount)
+        assertEquals(1000, tip.saving)
+        // Far above the boundary: no tip.
+        assertNull(base.feeTip("Send to M-Pesa", 140000))
+        // Free amounts have nothing to save.
+        assertNull(base.feeTip("Send to M-Pesa", 9000))
+    }
+
+    @Test
+    fun reviewQueueAndPayeeLearning() {
+        val sms =
+            "TKL9ABCD1E Confirmed. Ksh450.00 paid to MAMA MBOGA STALL. on 21/11/26 at 3:45 PM.New M-PESA balance is Ksh1,000.00. Transaction cost, Ksh0.00."
+        val ledger = base.importMpesaMessages(listOf(sms)).data
+        assertEquals(100000, ledger.mpesaReported)
+        assertEquals(0, ledger.mpesaDrift())
+        assertEquals(1, ledger.needsReview().size)
+        val reviewed = ledger.categorisePayee("Mama Mboga Stall", "Groceries")
+        validate(reviewed)
+        assertTrue(reviewed.needsReview().isEmpty())
+        assertEquals("Groceries", reviewed.transactions.single().category)
+        assertEquals("Groceries", reviewed.payeeCategories["mama mboga stall"])
     }
 }

@@ -179,7 +179,17 @@ fun BudgetData.importMpesaMessages(bodies: List<String>, since: String? = smsSin
     if (fresh.isEmpty()) return SmsImport(this, emptyList())
 
     var accounts = accounts
-    val createdMpesa = accounts.none { it.kind == "M-Pesa" && !it.archived }
+    // An untouched default account becomes the M-Pesa account instead of sitting empty.
+    if (accounts.none { it.kind == "M-Pesa" && !it.archived }) {
+        val idle =
+            accounts.singleOrNull()?.takeIf { a ->
+                a.kind == "General" && a.openingBalance == 0L && !a.archived &&
+                    transactions.none { it.accountId == a.id || it.targetAccountId == a.id } &&
+                    recurring.none { it.accountId == a.id }
+            }
+        if (idle != null) accounts = listOf(idle.copy(name = "M-Pesa", kind = "M-Pesa"))
+    }
+    val createdMpesa = accounts.firstOrNull { it.kind == "M-Pesa" && !it.archived }.let { it == null || it.openingBalance == 0L && transactions.none { e -> e.accountId == it.id || e.targetAccountId == it.id } }
     val mpesa =
         accounts.firstOrNull { it.kind == "M-Pesa" && !it.archived }
             ?: Account(newId(), uniqueName(accounts, "M-Pesa"), 0, false, "M-Pesa").also { accounts = accounts + it }
@@ -251,6 +261,11 @@ fun BudgetData.importMpesaMessages(bodies: List<String>, since: String? = smsSin
             ledger = ledger.copy(accounts = ledger.accounts.map { if (it.id == mpesa.id) it.copy(openingBalance = opening) else it })
         }
     }
+    // Remember the balance Safaricom last reported, for the Accounts balance check.
+    fresh.sortedBy { it.date }.lastOrNull { it.balance != null }?.let { latest ->
+        if (ledger.mpesaReportedOn == null || latest.date >= ledger.mpesaReportedOn!!)
+            ledger = ledger.copy(mpesaReported = latest.balance, mpesaReportedOn = latest.date)
+    }
     // A brand-new M-Shwari account starts at the savings balance the latest message reports.
     createdMshwari?.let { savings ->
         val latest = fresh.lastOrNull { it.savingsBalance != null && added.any { e -> e.id == "mpesa-${it.code.lowercase()}" } }
@@ -273,3 +288,66 @@ fun describeImport(entries: List<Entry>, currency: String): String =
         }
         else -> "${entries.size} M-Pesa transactions recorded · fees ${money(entries.sumOf { it.fee?.amount ?: 0L }, currency)}"
     }
+
+/** M-Pesa records still filed under "Other" whose payee the user has not categorised yet. */
+fun BudgetData.needsReview(): List<Entry> =
+    transactions
+        .filter {
+            it.id.startsWith("mpesa-") &&
+                it.type != "transfer" &&
+                it.category == "Other" &&
+                it.title.lowercase() !in payeeCategories
+        }
+        .sortedByDescending { it.date }
+
+/** Files every record from this payee under [category] and remembers the choice. */
+fun BudgetData.categorisePayee(payee: String, category: String): BudgetData {
+    require(category in allCategories()) { "Choose an existing category." }
+    val key = payee.lowercase().take(100)
+    return copy(
+        transactions =
+            transactions.map {
+                if (it.id.startsWith("mpesa-") && it.title.equals(payee, true) && it.type != "transfer" && it.category == "Other")
+                    it.copy(category = category, splits = emptyList())
+                else it
+            },
+        payeeCategories = (payeeCategories - key + (key to category)).entries.toList().takeLast(2000).associate { it.key to it.value },
+    )
+}
+
+/** The account M-Pesa messages are recorded into, if any. */
+fun BudgetData.mpesaAccount(): Account? = accounts.firstOrNull { it.kind == "M-Pesa" && !it.archived }
+
+/** Difference between the app's M-Pesa balance and the last balance Safaricom reported. */
+fun BudgetData.mpesaDrift(): Long? {
+    val account = mpesaAccount() ?: return null
+    val reported = mpesaReported ?: return null
+    return reported - accountBalance(account.id)
+}
+
+data class FeeTip(val amount: Long, val fee: Long, val saving: Long)
+
+/**
+ * When an amount sits just above a fee band, sending the band's upper limit is cheaper.
+ * Only suggests trims of up to 5% (minimum KES 20) of the amount.
+ */
+fun BudgetData.feeTip(kind: String, principal: Long): FeeTip? {
+    val current = quoteFee(kind, principal) ?: return null
+    if (current.amount == 0L || current.bandMin <= 100) return null
+    val lower = current.bandMin - 100 // the previous band's upper limit, in cents
+    val trim = principal - lower
+    if (trim <= 0 || trim > maxOf(principal / 20, 2000)) return null
+    val cheaper = quoteFee(kind, lower) ?: return null
+    val saving = current.amount - cheaper.amount
+    return if (saving > 0) FeeTip(lower, cheaper.amount, saving) else null
+}
+
+/** Frequent recent payees with their last amount and category, for one-tap entry. */
+fun BudgetData.recentPayees(type: String, limit: Int = 6): List<Entry> =
+    transactions
+        .filter { it.type == type && daysBetween(it.date, today().toString()) in 0..90 }
+        .groupBy { it.title.lowercase() }
+        .values
+        .sortedWith(compareByDescending<List<Entry>> { it.size }.thenByDescending { rows -> rows.maxOf { it.date } })
+        .take(limit)
+        .map { rows -> rows.maxBy { it.date } }

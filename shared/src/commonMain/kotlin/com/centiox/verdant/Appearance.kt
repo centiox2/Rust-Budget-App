@@ -159,6 +159,12 @@ fun AppearancePanel(data: BudgetData, busy: Boolean, onChange: (String, Boolean)
             )
             Text("Balance card preview", Modifier.align(Alignment.Center), fontSize = 12.sp)
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(backgroundColor(data.backgroundColor)))
+            Spacer(Modifier.width(8.dp))
+            Text("Current color", Modifier.weight(1f), fontSize = 12.sp, color = Muted)
+            Text(data.backgroundColor.uppercase(), Modifier.testTag("accent-hex"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -183,7 +189,7 @@ fun AppearancePanel(data: BudgetData, busy: Boolean, onChange: (String, Boolean)
             Spacer(Modifier.width(9.dp))
             Text("Custom color", fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
-            Text(data.backgroundColor.uppercase(), fontSize = 10.sp, color = Muted)
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Muted)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

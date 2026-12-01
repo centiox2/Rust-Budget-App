@@ -325,6 +325,7 @@ fun App(
                                                     { id ->
                                                         action("Payment recorded.") { repository.update { it.payScheduled(id) } }
                                                     },
+                                                    platform.smsSupported,
                                                 )
                                             Page.Transactions ->
                                                 TransactionsScreen(
@@ -409,15 +410,6 @@ fun App(
                                         }
                                     }
                                 }
-                            }
-                            // Floating add button on the money pages.
-                            androidx.compose.animation.AnimatedVisibility(
-                                page == Page.Home || page == Page.Transactions,
-                                Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp),
-                                enter = scaleIn(spring(.6f, 500f)) + fadeIn(),
-                                exit = scaleOut(tween(120)) + fadeOut(tween(120)),
-                            ) {
-                                AddButton { add("expense") }
                             }
                         }
                         BottomNavigation(page, ::go)
@@ -678,33 +670,5 @@ fun App(
                 onExternalBackupConsumed()
                 showTransactions()
             }
-    }
-}
-
-/** Accent floating action button with a springy press response. */
-@Composable
-fun AddButton(onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val reduced = LocalReducedMotion.current
-    val haptic = LocalHaptic.current
-    val scale by animateFloatAsState(if (pressed) .92f else 1f, if (reduced) snap() else spring(.5f, 600f), label = "FAB")
-    Box(
-        Modifier.size(60.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(18.dp, CircleShape, ambientColor = Lime, spotColor = Lime)
-            .clip(CircleShape)
-            .background(Lime)
-            .clickable(interaction, LocalIndication.current, role = Role.Button) {
-                haptic()
-                onClick()
-            }
-            .semantics { contentDescription = "New transaction" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Outlined.Add, null, Modifier.size(26.dp), OnAccent)
     }
 }

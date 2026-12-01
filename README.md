@@ -11,6 +11,10 @@ Version 4 is a full redesign: a dark, card-based interface with a single accent 
 - **M-Shwari** moves are recorded as transfers between an M-Shwari savings account and M-Pesa, so they never count as income or spending.
 - **Editable fee rates.** *More › Transaction fees › Fee rates* lists the current Safaricom bands for each transaction type. Edit any band when tariffs change; past records keep the fee they were saved with.
 - Categories are guessed from the payee (KPLC → Utilities, Naivas → Groceries, …) and learned from your corrections.
+- **Categorise in one tap.** Payments the app can't place appear on Home; pick a category once and every payment to that payee follows.
+- **Fee-saving tips.** Typing an amount just over a fee band (e.g. KES 1,005) suggests the cheaper amount (KES 1,000 saves KES 10).
+- **Balance check.** Accounts compares your M-Pesa balance with the balance in your latest M-Pesa message and fixes any difference in one tap.
+- **Recent payees** and last month's spending hints make entering transactions and budgets faster.
 
 - Income, expenses, split categories, notes, cleared status, duplicate entries, templates, calculator, date shortcuts, and resumable drafts.
 - Cash, M-Pesa, bank, and savings accounts with opening balances, transfers, archive, and reconciliation.
@@ -28,7 +32,7 @@ Version 4 is a full redesign: a dark, card-based interface with a single accent 
 - USD, KES, EUR, GBP, and INR display currencies. Changing currency does not convert existing amounts.
 - Optional sample data and compatibility with prior Verdant Rust/Tauri JSON backups.
 
-Page transitions, selection colors, button presses, chart reveals, progress bars, and toast messages use restrained animations. Scroll tests cover all pages at 360 × 760 with normal and 1.4× text, a 1,000-entry history, end-of-page reachability above navigation, and native keyboard/profile flows.
+Page transitions, selection colors, button presses, chart reveals, progress bars, and toast messages use restrained animations. Rendered device tests cover the OPPO A9 (1080 × 2340 px, 360 × 780 dp) with and without system bars and at 1.3× text. Scroll tests cover all pages at 360 × 760 with normal and 1.4× text, a 1,000-entry history, end-of-page reachability above navigation, and native keyboard/profile flows.
 
 See [custom interface](docs/design-system.md) and [liquid background](docs/liquid-background.md) implementation notes.
 

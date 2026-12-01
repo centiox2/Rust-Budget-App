@@ -139,6 +139,7 @@ fun AmountText(
                 letterSpacing = if (fontSize.value >= 24) (-.6).sp else 0.sp,
             ),
         maxLines = 1,
+        softWrap = false,
         autoSize =
             TextAutoSize.StepBased(
                 minFontSize = minOf(minFontSize.value, fontSize.value).sp,
@@ -268,12 +269,13 @@ fun RoundAction(
     tint: Color = TextPrimary,
     size: Dp = 44.dp,
     badge: Int = 0,
+    container: Color = CardHigh,
 ) {
     Box(modifier) {
         IconButton(
             onClick = onClick,
             modifier =
-                Modifier.size(size).clip(CircleShape).background(CardHigh).border(1.dp, Hairline, CircleShape),
+                Modifier.size(size).clip(CircleShape).background(container).border(1.dp, Hairline, CircleShape),
         ) {
             Icon(icon, description, tint = tint, modifier = Modifier.size(20.dp))
         }

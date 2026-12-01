@@ -445,6 +445,47 @@ fun EntrySheet(
                         )
                 }
             }
+            val tip = if (feeEnabled && principal != null && ledger.currency == "KES") ledger.feeTip(feeKind, principal) else null
+            AnimatedVisibility(tip != null) {
+                val shown = tip ?: FeeTip(0, 0, 0)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Lime.copy(alpha = .1f))
+                        .clickable { amount = amountInput(shown.amount) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("fee-tip"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Outlined.Sparkle, null, Modifier.size(16.dp), Lime)
+                    Text(
+                        "Send ${money(shown.amount, ledger.currency)} instead and save ${money(shown.saving, ledger.currency)} in fees",
+                        Modifier.weight(1f),
+                        fontSize = 12.sp,
+                        color = TextPrimary,
+                    )
+                    Text("Use", fontSize = 13.sp, color = Lime, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            val recents = remember(type) { if (isNew && type != "transfer") ledger.recentPayees(type) else emptyList() }
+            if (recents.isNotEmpty() && title.isBlank())
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    recents.forEach { r ->
+                        FilterChip(
+                            false,
+                            {
+                                title = r.title
+                                if (r.category in categories) category = r.category
+                                if (amount.isBlank()) amount = amountInput(r.amount)
+                                if (ledger.accounts.any { it.id == r.accountId && !it.archived }) account = r.accountId
+                            },
+                            { Text(r.title, fontSize = 13.sp, maxLines = 1) },
+                            Modifier.semantics { contentDescription = "Repeat ${r.title}" },
+                            leadingIcon = { Icon(categoryIcon(r.category), null, Modifier.size(16.dp), categoryColor(r.category)) },
+                        )
+                    }
+                }
             OutlinedTextField(
                 title,
                 { title = it.take(100) },
@@ -688,7 +729,14 @@ fun BudgetSheet(
     onDismiss: () -> Unit,
     onSave: suspend (Map<String, Long>) -> Unit,
 ) {
-    val categories = (LocalLedger.current.activeCategories() + limits.keys).distinct()
+    val ledger = LocalLedger.current
+    val categories = (ledger.activeCategories() + limits.keys).distinct()
+    val lastSpent =
+        remember(month, ledger.transactions) {
+            val current = if ('|' in month) periodFromKey(month) else periodFromKey(month)
+            val previous = ledger.period(current.start.minus(1, DateTimeUnit.DAY))
+            categories.associateWith { ledger.periodSpending(previous, it) }
+        }
     var values by
         rememberSaveable(month) {
             mutableStateOf(ArrayList(categories.map { limits[it]?.let(::amountInput) ?: "" }))
@@ -741,6 +789,16 @@ fun BudgetSheet(
                     { next -> values = ArrayList(values).also { it[i] = next.take(32) } },
                     enabled = !busy,
                     label = { Text(category) },
+                    supportingText =
+                        lastSpent[category]?.takeIf { it > 0 }?.let { spent ->
+                            {
+                                Text(
+                                    "Spent ${money(spent, ledger.currency)} in the previous period · tap to use",
+                                    Modifier.clickable { values = ArrayList(values).also { it[i] = amountInput(spent) } },
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        },
                     singleLine = true,
                     keyboardOptions =
                         KeyboardOptions(

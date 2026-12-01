@@ -84,8 +84,44 @@ class ScreenTourTest {
             waitForIdle()
             onNodeWithContentDescription("Home").performClick()
             waitForIdle()
-            onNodeWithContentDescription("New transaction").performClick()
+            onNodeWithContentDescription("Add transaction").performClick()
             waitForIdle()
             shot("20-entry-sheet")
+        }
+
+    @Test
+    fun tourOfMpesaFeatures() =
+        runSkikoComposeUiTest(size = Size(393f, 852f)) {
+            val sms =
+                listOf(
+                    "TKM1ABCD2E Confirmed. Ksh5,000.00 transferred from M-Shwari account on ${today().day}/${today().month.ordinal + 1}/${today().year % 100} at 8:00 AM. M-Shwari balance is Ksh20,000.00 .M-PESA balance is Ksh5,100.00 .Transaction cost Ksh.0.00",
+                    "TKL9ABCD1E Confirmed. Ksh450.00 paid to MAMA MBOGA STALL. on ${today().day}/${today().month.ordinal + 1}/${today().year % 100} at 3:45 PM.New M-PESA balance is Ksh4,650.00. Transaction cost, Ksh0.00.",
+                    "TKL2BCDE3F Confirmed. Ksh1,500.00 sent to KPLC PREPAID for account 12345678 on ${today().day}/${today().month.ordinal + 1}/${today().year % 100} at 9:01 AM New M-PESA balance is Ksh3,135.00. Transaction cost, Ksh15.00.",
+                )
+            val data = BudgetData(name = "Wanjiru", currency = "KES", onboarded = true).importMpesaMessages(sms, since = null).data
+            setContent { App(BudgetRepository(storage(data)), {}, {}, platform = PlatformServices(smsSupported = true)) }
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("total-balance").fetchSemanticsNodes().isNotEmpty() }
+            shot("30-home-review")
+            onNodeWithTag("home-review").performClick()
+            waitForIdle()
+            shot("31-review")
+            onNodeWithContentDescription("File Mama Mboga Stall under Groceries").performClick()
+            waitForIdle()
+            onNodeWithContentDescription("Close tools").performClick()
+            waitForIdle()
+            onNodeWithContentDescription("More").performClick()
+            waitForIdle()
+            onNodeWithText("Accounts").performClick()
+            waitForIdle()
+            shot("32-accounts")
+            onNodeWithContentDescription("Close tools").performClick()
+            waitForIdle()
+            onNodeWithContentDescription("Home").performClick()
+            waitForIdle()
+            onNodeWithContentDescription("Add transaction").performClick()
+            waitForIdle()
+            onNodeWithTag("entry-amount").performTextInput("1005")
+            waitForIdle()
+            shot("33-fee-tip")
         }
 }

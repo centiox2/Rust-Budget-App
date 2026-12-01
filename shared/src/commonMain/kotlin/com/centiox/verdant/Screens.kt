@@ -53,8 +53,8 @@ enum class Page(val label: String) {
             }
 }
 
-/** Bottom padding that keeps the last item clear of the floating add button. */
-private val ScreenBottom = 112.dp
+/** Breathing room below the last item on each tab. */
+private val ScreenBottom = 32.dp
 
 // ---------------------------------------------------------------------------------------------
 // Onboarding
@@ -282,8 +282,10 @@ fun HomeScreen(
     onTogglePrivacy: () -> Unit = {},
     onTools: (String) -> Unit = {},
     onPay: (String) -> Unit = {},
+    smsAvailable: Boolean = false,
 ) {
     val totals = totals(data, month)
+    val review = remember(data) { data.needsReview() }
     val alertCount = remember(data) { data.alerts().size }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("home-screen")
@@ -395,6 +397,32 @@ fun HomeScreen(
             Modifier.padding(horizontal = 16.dp).padding(bottom = ScreenBottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (review.isNotEmpty())
+                SurfaceCard(Modifier.reveal(2).testTag("home-review"), onClick = { onTools("Review") }, color = Lime.copy(alpha = .08f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IconBadge(Icons.Outlined.Tag, Lime, 44.dp, 22.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "${review.size} M-Pesa payment${if (review.size == 1) "" else "s"} to categorise",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text("One tap each — Verdant remembers the payee next time.", fontSize = 12.sp, color = Muted)
+                        }
+                        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Subtle)
+                    }
+                }
+            else if (smsAvailable && data.currency == "KES" && !data.smsImport)
+                SurfaceCard(Modifier.reveal(2).testTag("home-sms"), onClick = { onTools("Sms") }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IconBadge(Icons.Outlined.Note, Orange, 44.dp, 22.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text("Record M-Pesa automatically", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Payments and their fees are added from your M-Pesa messages.", fontSize = 12.sp, color = Muted)
+                        }
+                        Text("Set up", fontSize = 13.sp, color = Lime, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             Box(Modifier.reveal(2)) { BudgetSnapshot(data, { onPage(Page.Budgets) }, onBudget) }
             Box(Modifier.reveal(3)) { UpcomingCard(data, onTools, onPay) }
             Column(Modifier.reveal(4).fillMaxWidth().testTag("home-transactions")) {
@@ -424,16 +452,16 @@ fun HomeScreen(
 @Composable
 private fun BalanceStat(label: String, value: String, icon: ImageVector, tint: Color, modifier: Modifier) {
     Row(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = .28f)).padding(12.dp),
+        modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = .28f)).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(30.dp).clip(CircleShape).background(tint.copy(alpha = .2f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(tint.copy(alpha = .2f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(15.dp), tint)
         }
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 11.sp, color = TextPrimary.copy(alpha = .7f))
-            AmountText(value, Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color.White)
+            AmountText(value, Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color.White, minFontSize = 8.sp)
         }
     }
 }
@@ -687,6 +715,8 @@ fun TransactionsScreen(
                 }) {
                     Text(if (selecting) "Done" else "Select", fontSize = 14.sp)
                 }
+                Spacer(Modifier.width(4.dp))
+                RoundAction(Icons.Outlined.Add, "New transaction", onAdd, tint = OnAccent, container = Lime)
             }
             if (!dateRange) MonthBar(month, onMonth)
             else
@@ -860,15 +890,17 @@ fun TransactionsScreen(
                     Modifier.weight(1f),
                     fontSize = 12.sp,
                     color = Muted,
+                    maxLines = 1,
                 )
-                if (rows.isNotEmpty() && !data.hideBalances) {
-                    Text("+${money(moneyIn, data.currency)}", fontSize = 12.sp, color = IncomeGreen)
-                    Text("  ·  ", fontSize = 12.sp, color = Subtle)
-                    Text("−${money(moneyOut, data.currency)}", fontSize = 12.sp, color = Muted)
-                }
                 if (filtered && rows.isNotEmpty())
                     TextButton(::resetFilters) { Text("Clear", fontSize = 12.sp) }
             }
+            if (rows.isNotEmpty() && !data.hideBalances)
+                Row(Modifier.padding(start = 22.dp, end = 16.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AmountText("In +${money(moneyIn, data.currency)}", Modifier.weight(1f, fill = false), fontSize = 12.sp, color = IncomeGreen, weight = FontWeight.Normal)
+                    Text("   ", fontSize = 12.sp)
+                    AmountText("Out −${money(moneyOut, data.currency)}", Modifier.weight(1f, fill = false), fontSize = 12.sp, color = Muted, weight = FontWeight.Normal)
+                }
         }
         if (rows.isEmpty())
             item {
@@ -1082,7 +1114,7 @@ fun BudgetsScreen(
                             valueColor = if (spent > total) ExpenseRed else TextPrimary,
                         )
                         if (isCurrent && daysLeft > 0 && spent < total)
-                            StatTile("Per day · $daysLeft days left", displayMoney((total - spent) / daysLeft, data.currency), Modifier.weight(1f), valueColor = Lime)
+                            StatTile("Safe per day", displayMoney((total - spent) / daysLeft, data.currency), Modifier.weight(1f), valueColor = Lime)
                         else StatTile("Categories", limits.size.toString(), Modifier.weight(1f))
                     }
                 }
@@ -1208,18 +1240,15 @@ fun AnalyticsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SurfaceCard(Modifier.reveal(0)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Spending Overview", fontSize = 13.sp, color = Muted)
-                        AmountText(displayMoney(totals.spent, data.currency), Modifier.fillMaxWidth().testTag("analytics-total"), fontSize = 30.sp)
-                    }
-                    if (previous.spent > 0) {
-                        val change = ((totals.spent - previous.spent) * 100.0 / previous.spent).roundToInt()
-                        Pill(
-                            "${if (change > 0) "↑" else if (change < 0) "↓" else ""} ${abs(change)}% vs last month",
-                            if (change > 0) ExpenseRed else IncomeGreen,
-                        )
-                    }
+                Text("Spending Overview", fontSize = 13.sp, color = Muted)
+                AmountText(displayMoney(totals.spent, data.currency), Modifier.fillMaxWidth().testTag("analytics-total"), fontSize = 30.sp)
+                if (previous.spent > 0) {
+                    val change = ((totals.spent - previous.spent) * 100.0 / previous.spent).roundToInt()
+                    Spacer(Modifier.height(6.dp))
+                    Pill(
+                        "${if (change > 0) "↑" else if (change < 0) "↓" else ""} ${abs(change)}% vs last month",
+                        if (change > 0) ExpenseRed else IncomeGreen,
+                    )
                 }
                 Spacer(Modifier.height(18.dp))
                 val todayIndex = if (isCurrent) today().day - 1 else null
