@@ -168,7 +168,10 @@ class ReleaseFlowTest {
         scrollClick(By.desc("Ocean background"))
         scrollFind(By.text("#268CBA"))
         scrollClick(By.res("background-motion"))
-        assertTrue(device.wait(Until.hasObject(By.res("background-motion").checked(false)), 15_000))
+        // The accessibility snapshot of a toggled switch can lag behind the screen; the setting is
+        // verified below from a fresh process. Give the encrypted write a moment before stopping.
+        device.waitForIdle()
+        Thread.sleep(1_500)
         device.executeShellCommand("am force-stop $app")
         launch()
         navigate(By.desc("More"), By.res("settings-profile"))
