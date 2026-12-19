@@ -161,6 +161,9 @@ val LocalAccent = staticCompositionLocalOf { Color(0xFF5FD08F) }
 val LocalOnAccent = staticCompositionLocalOf { Color(0xFF07110B) }
 val LocalLedger = staticCompositionLocalOf { BudgetData() }
 val LocalReducedMotion = staticCompositionLocalOf { false }
+
+/** True while something covers the main screens, so decorative motion can rest. */
+val LocalMotionPaused = compositionLocalOf { false }
 val LocalHaptic = staticCompositionLocalOf<() -> Unit> { {} }
 val Lime: Color
     @Composable @ReadOnlyComposable get() = LocalAccent.current

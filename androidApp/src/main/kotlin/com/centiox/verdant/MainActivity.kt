@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +48,7 @@ class BudgetViewModel(private val app: Application) : AndroidViewModel(app) {
     fun saveDraft(draft: EntryDraft?) {
         viewModelScope.launch {
             try {
-                repository.update { it.acceptDraft(draft) }
+                repository.updateDraft(draft)
             } catch (_: Exception) {
                 Toast.makeText(app, "Draft could not be saved", Toast.LENGTH_SHORT).show()
             }
@@ -103,7 +104,7 @@ class BudgetViewModel(private val app: Application) : AndroidViewModel(app) {
                             while (true) {
                                 val n = reader.read(buffer)
                                 if (n < 0) break
-                                require(result.length + n <= 8_000_000) { "File is too large." }
+                                require(result.length + n <= 40_000_000) { "File is too large." }
                                 result.append(buffer, 0, n)
                             }
                             result.toString()
@@ -129,6 +130,18 @@ class MainActivity : FragmentActivity() {
     private var tools by mutableStateOf<String?>(null)
     private var editEntry by mutableStateOf<String?>(null)
     private var barsDark: Boolean? = null
+    private var lastSynced: BudgetData? = null
+    private var widgetRefresh: kotlinx.coroutines.Job? = null
+
+    /** Coalesces bursts of changes (imports, bulk edits) into one widget refresh. */
+    private fun refreshWidgetSoon() {
+        widgetRefresh?.cancel()
+        widgetRefresh =
+            lifecycleScope.launch {
+                delay(1_500)
+                QuickEntryWidget.refresh(applicationContext)
+            }
+    }
     private val receipts by lazy { ReceiptStore(application) }
 
     private fun applySystemBars(data: BudgetData) {
@@ -346,14 +359,30 @@ class MainActivity : FragmentActivity() {
                     supportsLock = true,
                     authenticate = ::authenticate,
                     update = { next ->
+                        val previous = lastSynced
+                        lastSynced = next
                         applySystemBars(next)
-                        ReminderWorker.schedule(applicationContext, next)
-                        getSharedPreferences("verdant-native", MODE_PRIVATE)
-                            .edit()
-                            .putString("accent", next.backgroundColor)
-                            .apply()
-                        QuickEntryWidget.refresh(applicationContext)
+                        // Each side effect runs only when what it depends on actually changed.
+                        if (previous == null || previous.reminders != next.reminders)
+                            ReminderWorker.schedule(applicationContext, next)
+                        if (previous == null || previous.backgroundColor != next.backgroundColor)
+                            getSharedPreferences("verdant-native", MODE_PRIVATE)
+                                .edit()
+                                .putString("accent", next.backgroundColor)
+                                .apply()
                         if (
+                            previous == null ||
+                                previous.transactions !== next.transactions ||
+                                previous.accounts !== next.accounts ||
+                                previous.budgets !== next.budgets ||
+                                previous.hideBalances != next.hideBalances ||
+                                previous.appLock != next.appLock ||
+                                previous.currency != next.currency ||
+                                previous.backgroundColor != next.backgroundColor
+                        )
+                            refreshWidgetSoon()
+                        if (
+                            (previous == null || previous.reminders != next.reminders) &&
                             next.reminders &&
                                 android.os.Build.VERSION.SDK_INT >= 33 &&
                                 ContextCompat.checkSelfPermission(

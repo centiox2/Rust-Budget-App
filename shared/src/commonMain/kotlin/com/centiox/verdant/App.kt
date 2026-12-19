@@ -95,7 +95,7 @@ fun App(
             focus.clearFocus()
             keyboard?.hide()
             if (page == Page.Home) month = currentMonth()
-            if (data.entryDraft != null) {
+            if (repository.draft.value != null) {
                 pendingNewType = type
                 return
             }
@@ -270,7 +270,7 @@ fun App(
         }
         LaunchedEffect(repository) {
             try {
-                repository.load()
+                repository.ensureLoaded()
                 ready = true
             } catch (e: CancellationException) {
                 throw e
@@ -344,6 +344,8 @@ fun App(
                                 },
                                 label = "page",
                             ) { selected ->
+                                val covered = workspace != null || sheet != null || confirm != null || hubEditor != null
+                                CompositionLocalProvider(LocalMotionPaused provides covered) {
                                 pageStates.SaveableStateProvider(selected.name) {
                                     Box(Modifier.fillMaxSize()) {
                                         when (selected) {
@@ -454,6 +456,7 @@ fun App(
                                         }
                                     }
                                 }
+                                }
                             }
                         }
                         BottomNavigation(page, ::go)
@@ -549,9 +552,10 @@ fun App(
                 },
                 { confirm = "delete" },
                 isNew = editingId == null,
-                draft = data.entryDraft,
+                // Read once when the sheet opens; drafts don't drive recomposition.
+                draft = repository.draft.value,
                 onDraft = { draft ->
-                    platform.saveDraft?.invoke(draft) ?: run { scope.launch { repository.update { it.acceptDraft(draft) } } }
+                    platform.saveDraft?.invoke(draft) ?: run { scope.launch { runCatching { repository.updateDraft(draft) } } }
                 },
                 onDuplicate = { old ->
                     editingId = null
@@ -666,14 +670,14 @@ fun App(
                 },
             )
 
-        if (pendingNewType != null && data.entryDraft != null)
+        if (pendingNewType != null && repository.draft.value != null)
             AlertDialog(
                 { pendingNewType = null },
                 { Text("Continue your draft?") },
                 { Text("An unfinished transaction is saved on this device.") },
                 {
                     TextButton({
-                        val draft = data.entryDraft!!
+                        val draft = repository.draft.value!!
                         editingId = draft.sourceId
                         seed = null
                         initialType = draft.type
@@ -688,7 +692,7 @@ fun App(
                         val type = pendingNewType!!
                         pendingNewType = null
                         action("") {
-                            repository.update { it.copy(entryDraft = null) }
+                            repository.updateDraft(null)
                             editingId = null
                             seed = null
                             initialType = type

@@ -1,5 +1,6 @@
 package com.centiox.verdant
 
+import androidx.compose.ui.platform.withInfiniteAnimationFrameNanos
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -70,20 +71,26 @@ fun LiquidBackground(hex: String, moving: Boolean, modifier: Modifier = Modifier
             tween(if (reduced) 0 else 700),
             label = "Liquid palette",
         )
-    val phase: State<Float> =
-        if (moving && !reduced) {
-            rememberInfiniteTransition(label = "Liquid drift")
-                .animateFloat(
-                    initialValue = 0f,
-                    targetValue = (2 * PI).toFloat(),
-                    animationSpec =
-                        infiniteRepeatable(
-                            tween(80_000, easing = LinearEasing),
-                            RepeatMode.Restart,
-                        ),
-                    label = "Liquid phase",
-                )
-        } else remember { mutableFloatStateOf(0f) }
+    // The drift is slow (one loop per 80 s), so ~30 fps looks identical to 60 fps at half the cost,
+    // and it stops entirely while a page, sheet or dialog covers it.
+    val paused = LocalMotionPaused.current
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(moving, reduced, paused) {
+        if (!moving || reduced || paused) return@LaunchedEffect
+        val period = 80_000_000_000.0
+        val offset = phase.floatValue / (2 * PI) * period
+        var origin = -1L
+        var last = 0L
+        while (true) {
+            withInfiniteAnimationFrameNanos { now ->
+                if (origin < 0) origin = now
+                if (now - last >= 33_000_000L) {
+                    last = now
+                    phase.floatValue = (((now - origin + offset) % period) / period * 2 * PI).toFloat()
+                }
+            }
+        }
+    }
     val shades =
         remember(color) {
             listOf(

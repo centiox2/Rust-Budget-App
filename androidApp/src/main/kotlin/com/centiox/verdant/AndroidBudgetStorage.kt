@@ -23,7 +23,12 @@ class AndroidBudgetStorage(
     private val legacy = AtomicFile(File(app.filesDir, "verdant-budget.json"))
     private val magic = byteArrayOf(0x56, 0x44, 0x42, 0x32) // VDB2 storage envelope
 
-    private fun key(): SecretKey {
+    // Loading Android Keystore is slow; the key handle is cached after first use.
+    @Volatile private var cachedKey: SecretKey? = null
+
+    private fun key(): SecretKey = cachedKey ?: loadKey().also { cachedKey = it }
+
+    private fun loadKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey("verdant.ledger.v2", null) as? SecretKey)?.let {
             return it

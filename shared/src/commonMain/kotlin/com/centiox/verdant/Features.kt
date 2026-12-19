@@ -68,9 +68,26 @@ fun friendlyDate(value: String): String {
 fun daysBetween(start: String, end: String): Int =
     LocalDate.parse(start).daysUntil(LocalDate.parse(end))
 
-fun validDate(value: String) =
-    runCatching { LocalDate.parse(value).let { it.year in 1..9999 && it.toString() == value } }
-        .getOrDefault(false)
+/** Strict YYYY-MM-DD check without allocating a date (called for every record on each save). */
+fun validDate(value: String): Boolean {
+    if (value.length != 10 || value[4] != '-' || value[7] != '-') return false
+    fun digits(from: Int, to: Int): Int {
+        var n = 0
+        for (i in from until to) {
+            val c = value[i]
+            if (c !in '0'..'9') return -1
+            n = n * 10 + (c - '0')
+        }
+        return n
+    }
+    val year = digits(0, 4)
+    val month = digits(5, 7)
+    val day = digits(8, 10)
+    if (year !in 1..9999 || month !in 1..12 || day < 1) return false
+    val leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    val days = when (month) { 2 -> if (leap) 29 else 28; 4, 6, 9, 11 -> 30; else -> 31 }
+    return day <= days
+}
 
 fun validBudgetKey(key: String): Boolean =
     if ('|' !in key) Regex("[0-9]{4}-(0[1-9]|1[0-2])").matches(key) && key >= MIN_MONTH
@@ -107,6 +124,8 @@ private fun Long?.orZero() = this ?: 0L
 
 fun BudgetData.accountName(id: String) =
     accounts.firstOrNull { it.id == id }?.name ?: "Unknown account"
+
+private val ENTRY_TYPES = setOf("income", "expense", "transfer")
 
 fun validateFeatures(d: BudgetData) {
     require(d.accounts.isNotEmpty() && d.accounts.size <= 100 && d.accounts.any { !it.archived }) {
@@ -149,6 +168,10 @@ fun validateFeatures(d: BudgetData) {
     require(d.budgetCycle in listOf("monthly", "weekly", "payday") && d.payday in 1..28) {
         "Invalid budget period."
     }
+    // Built once per validation rather than once per record.
+    val categorySet = d.allCategories().toHashSet()
+    val accountIds = d.accounts.mapTo(HashSet()) { it.id }
+    val feeKindSet = feeKinds.toHashSet()
     fun entry(e: Entry) {
         require(
             e.id.isNotBlank() &&
@@ -156,18 +179,18 @@ fun validateFeatures(d: BudgetData) {
                 e.title.isNotBlank() &&
                 e.title.length <= 100 &&
                 e.amount in 1..MAX_AMOUNT &&
-                e.type in listOf("income", "expense", "transfer") &&
-                e.category in d.allCategories() &&
+                e.type in ENTRY_TYPES &&
+                e.category in categorySet &&
                 validDate(e.date)
         ) {
             "Invalid stored transaction."
         }
-        require(e.accountId in d.accounts.map { it.id } && e.note.length <= 1000) {
+        require(e.accountId in accountIds && e.note.length <= 1000) {
             "Invalid transaction account or note."
         }
         if (e.type == "transfer")
             require(
-                e.targetAccountId in d.accounts.map { it.id } &&
+                e.targetAccountId in accountIds &&
                     e.targetAccountId != e.accountId &&
                     e.splits.isEmpty()
             ) {
@@ -177,7 +200,7 @@ fun validateFeatures(d: BudgetData) {
         e.fee?.let {
             require(
                 it.amount in 0..MAX_AMOUNT &&
-                    it.kind in feeKinds &&
+                    it.kind in feeKindSet &&
                     it.tariff.length <= 200 &&
                     it.source.length <= 300 &&
                     it.bandMin in 0..MAX_AMOUNT &&
@@ -191,7 +214,7 @@ fun validateFeatures(d: BudgetData) {
                 e.type == "expense" &&
                     e.splits.size <= 30 &&
                     e.splits.all {
-                        it.amount in 1..MAX_AMOUNT && it.category in d.allCategories()
+                        it.amount in 1..MAX_AMOUNT && it.category in categorySet
                     } &&
                     e.splits.sumOf { it.amount } == e.amount
             ) {

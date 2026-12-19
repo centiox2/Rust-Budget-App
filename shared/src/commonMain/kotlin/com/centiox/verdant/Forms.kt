@@ -232,7 +232,8 @@ fun EntrySheet(
         feeAutomatic,
         feeConfirmed,
     ) {
-        delay(500)
+        // Saved after a pause in typing, not on every keystroke.
+        delay(1200)
         if (!busy && !completed.value && (title.isNotBlank() || amount.isNotBlank()))
             onDraft(
                 EntryDraft(

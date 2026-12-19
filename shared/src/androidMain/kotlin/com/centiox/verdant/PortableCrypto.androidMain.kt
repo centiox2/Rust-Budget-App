@@ -23,7 +23,7 @@ private fun key(password: String, salt: ByteArray): SecretKeySpec {
 
 actual fun protectBackup(json: String, password: String): String {
     require(password.length in 12..256) { "Use a backup password between 12 and 256 characters." }
-    require(json.encodeToByteArray().size <= 5_000_000) { "Backup is too large." }
+    require(json.length <= 32_000_000) { "Backup is too large." }
     val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
     val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")

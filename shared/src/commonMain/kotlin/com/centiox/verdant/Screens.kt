@@ -347,7 +347,7 @@ fun HomeScreen(
                     tag = "total-balance",
                 )
                 val activeAccounts = data.accounts.count { !it.archived }
-                val pendingFees = data.transactions.filter { it.fee?.confirmed == false }.sumOf { it.fee?.amount ?: 0L }
+                val pendingFees = remember(data.transactions) { data.transactions.sumOf { if (it.fee?.confirmed == false) it.fee.amount else 0L } }
                 Text(
                     buildString {
                         append(if (activeAccounts == 1) tr("1 account") else tr("$activeAccounts accounts"))
@@ -1449,14 +1449,14 @@ fun MoreScreen(data: BudgetData, onOpen: (String) -> Unit, showWidget: Boolean =
                 NavRow(
                     Icons.Outlined.Bank,
                     "Debts & loans",
-                    data.debtSummary().let { s -> if (data.debts.isEmpty()) "Money lent or borrowed" else "${tr("Owed to you")} ${displayMoney(s.owedToMe, data.currency)} · ${tr("you owe")} ${displayMoney(s.iOwe, data.currency)}" },
+                    remember(data.debts) { data.debtSummary() }.let { s -> if (data.debts.isEmpty()) "Money lent or borrowed" else "${tr("Owed to you")} ${displayMoney(s.owedToMe, data.currency)} · ${tr("you owe")} ${displayMoney(s.iOwe, data.currency)}" },
                 ) { onOpen("Debts") }
                 RowDivider()
                 NavRow(Icons.Outlined.Tag, "Categories", "Rename, reorder, archive") { onOpen("Categories") }
             }
             GroupLabel("Insights")
             SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
-                val alerts = data.alerts().size
+                val alerts = remember(data) { data.alerts().size }
                 NavRow(Icons.Outlined.NotificationsNone, "Alerts", if (alerts == 0) "All clear" else "$alerts need attention") { onOpen("Alerts") }
                 RowDivider()
                 NavRow(Icons.Outlined.ReceiptLong, "Transaction fees", "M-Pesa and other fees by type") { onOpen("Fees") }

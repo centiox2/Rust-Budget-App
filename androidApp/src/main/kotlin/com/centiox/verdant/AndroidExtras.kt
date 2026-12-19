@@ -30,7 +30,11 @@ class ReceiptStore(private val app: Application) {
     private val dir = File(app.filesDir, "receipts").apply { mkdirs() }
     private val magic = byteArrayOf(0x56, 0x52, 0x43, 0x31) // VRC1
 
-    private fun key(): SecretKey {
+    @Volatile private var cachedKey: SecretKey? = null
+
+    private fun key(): SecretKey = cachedKey ?: loadKey().also { cachedKey = it }
+
+    private fun loadKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey("verdant.receipts.v1", null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")

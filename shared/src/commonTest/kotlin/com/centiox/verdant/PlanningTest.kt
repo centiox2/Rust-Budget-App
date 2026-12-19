@@ -248,6 +248,10 @@ class PlanningTest {
         }
         val elapsed = began.elapsedNow().inWholeMilliseconds
         assertTrue(elapsed < 4000, "Heavy screens took $elapsed ms on 10,000 records")
+        // A ledger at the 10,000-record limit must save and reload intact.
+        val stored = encodeLedger(data)
+        assertEquals(data, decodeLedger(stored))
+        assertEquals(data, decodeBackup(encodeBackup(data)))
         // The cached index agrees with a direct calculation.
         val direct = rows.filter { it.date.startsWith("2026-11") && it.type == "expense" }.sumOf { it.amount } + rows.filter { it.date.startsWith("2026-11") }.sumOf { it.fee?.amount ?: 0L }
         assertEquals(direct, totals(data, "2026-11").spent)

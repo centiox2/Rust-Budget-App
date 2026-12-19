@@ -193,36 +193,28 @@ fun validate(data: BudgetData): BudgetData {
         "Unsupported or invalid Verdant backup."
     }
     require(data.transactions.size <= 10_000) { "A ledger can contain up to 10,000 transactions." }
-    require(data.transactions.map { it.id }.toSet().size == data.transactions.size) {
+    require(data.transactions.mapTo(HashSet()) { it.id }.size == data.transactions.size) {
         "Duplicate transaction IDs."
     }
+    val categorySet = data.allCategories().toHashSet()
     data.transactions.forEach {
         require(
             it.id.isNotBlank() &&
                 it.id.length <= 80 &&
-                it.title.trim().isNotEmpty() &&
+                it.title.isNotBlank() &&
                 it.title.length <= 100 &&
                 it.amount in 1..MAX_AMOUNT &&
-                it.type in listOf("income", "expense", "transfer") &&
-                it.category in data.allCategories()
+                (it.type == "income" || it.type == "expense" || it.type == "transfer") &&
+                it.category in categorySet
         ) {
             "Invalid transaction."
         }
-        require(
-            runCatching {
-                    LocalDate.parse(it.date).let { date ->
-                        date.year in 1..9999 && date.toString() == it.date
-                    }
-                }
-                .getOrDefault(false)
-        ) {
-            "Invalid transaction date."
-        }
+        require(validDate(it.date)) { "Invalid transaction date." }
     }
     data.budgets.forEach { (month, limits) ->
         require(validBudgetKey(month)) { "Invalid budget month." }
         limits.forEach { (category, amount) ->
-            require(category in data.allCategories() && amount in 1..MAX_AMOUNT) {
+            require(category in categorySet && amount in 1..MAX_AMOUNT) {
                 "Invalid category budget."
             }
         }
@@ -268,22 +260,52 @@ fun BudgetData.withPreviousMonthLimits(month: String): BudgetData {
     return copy(budgets = budgets + (month to previous.toMap()))
 }
 
+/** Exported backups are pretty-printed so people can read them. */
 private val backupJson = Json {
     prettyPrint = true
     ignoreUnknownKeys = true
     encodeDefaults = true
 }
 
+/** The on-device ledger is compact: about a third smaller and faster to write on every save. */
+private val ledgerJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+private const val MAX_LEDGER_CHARS = 16_000_000
+
+/** A readable backup file for export. */
 fun encodeBackup(data: BudgetData): String {
     val text = backupJson.encodeToString(validate(data))
-    require(text.encodeToByteArray().size <= 5_000_000) {
+    require(text.length <= MAX_LEDGER_CHARS) {
+        "This ledger is too large to export. Export and archive older records first."
+    }
+    return text
+}
+
+/** The private storage format written on every save. */
+fun encodeLedger(data: BudgetData): String {
+    val text = ledgerJson.encodeToString(validate(data))
+    require(text.length <= MAX_LEDGER_CHARS) {
         "This ledger is too large to save. Export and archive older records first."
     }
     return text
 }
 
+/**
+ * Reads the app's own storage file: a single streaming decode, still fully validated. Anything
+ * unexpected (older formats, damaged files) falls back to the strict backup reader.
+ */
+fun decodeLedger(raw: String): BudgetData =
+    try {
+        validate(ledgerJson.decodeFromString(BudgetData.serializer(), raw)).copy(version = 2)
+    } catch (_: Exception) {
+        decodeBackup(raw)
+    }
+
 fun decodeBackup(raw: String): BudgetData {
-    require(raw.encodeToByteArray().size <= 5_000_000) { "Backup is too large." }
+    require(raw.length <= MAX_LEDGER_CHARS * 2) { "Backup is too large." }
     val cleaned = raw.trim().removePrefix("\uFEFF")
     val fields =
         try {
@@ -309,7 +331,8 @@ fun decodeBackup(raw: String): BudgetData {
                     "Incomplete transaction."
                 }
             }
-            backupJson.decodeFromString<BudgetData>(cleaned)
+            // Decode the already-parsed tree instead of parsing the text a second time.
+            backupJson.decodeFromJsonElement(BudgetData.serializer(), kotlinx.serialization.json.JsonObject(fields))
         } catch (_: Exception) {
             throw IllegalArgumentException(
                 "The backup contains an invalid or incomplete transaction."
@@ -330,33 +353,60 @@ class BudgetRepository(private val storage: BudgetStorage, private val stash: Bu
     private val mutex = Mutex()
     private var initialized = false
     private val mutableData = MutableStateFlow(BudgetData())
+
+    /** The ledger the interface shows. Its [BudgetData.entryDraft] is always null; see [draft]. */
     val data = mutableData.asStateFlow()
+
+    /**
+     * The unfinished transaction, kept apart from [data] so that typing in the entry form doesn't
+     * make every screen recompose. It is still saved inside the ledger file.
+     */
+    private val mutableDraft = MutableStateFlow<EntryDraft?>(null)
+    val draft = mutableDraft.asStateFlow()
+
+    /** The ledger as stored: what the screens show plus the draft. */
+    private fun stored() = mutableData.value.copy(entryDraft = mutableDraft.value)
+
+    private fun publish(next: BudgetData) {
+        mutableDraft.value = next.entryDraft
+        mutableData.value = if (next.entryDraft == null) next else next.copy(entryDraft = null)
+    }
 
     suspend fun load() = mutex.withLock { readCurrent() }
 
+    /** Loads the ledger unless it is already in memory (avoids decoding it twice at start-up). */
+    suspend fun ensureLoaded() = mutex.withLock { if (!initialized) readCurrent() }
+
     private suspend fun readCurrent() {
         val raw = storage.read()
-        mutableData.value =
-            withContext(Dispatchers.Default) { raw?.let(::decodeBackup) ?: BudgetData() }
+        publish(withContext(Dispatchers.Default) { raw?.let(::decodeLedger) ?: BudgetData() })
         initialized = true
     }
 
+    /**
+     * Shows [next] straight away, then writes it. If the write fails the previous ledger comes back
+     * and the error is reported, so the screen never shows data that isn't saved.
+     */
     private suspend fun commit(next: BudgetData) {
-        val encoded = withContext(Dispatchers.Default) { encodeBackup(next) }
+        val encoded = withContext(Dispatchers.Default) { encodeLedger(next) }
+        val before = stored()
         withContext(NonCancellable) {
-            storage.write(encoded)
-            mutableData.value = next
+            publish(next)
             initialized = true
+            try {
+                storage.write(encoded)
+            } catch (e: Throwable) {
+                publish(before)
+                throw e
+            }
         }
     }
 
     /** Also safe when an Android document result arrives before the new activity loads its UI. */
     suspend fun snapshot(): String =
         mutex.withLock {
-            if (!initialized) {
-                readCurrent()
-            }
-            withContext(Dispatchers.Default) { encodeBackup(mutableData.value) }
+            if (!initialized) readCurrent()
+            withContext(Dispatchers.Default) { encodeBackup(stored()) }
         }
 
     /** The current ledger, loading it first if needed. */
@@ -369,7 +419,7 @@ class BudgetRepository(private val storage: BudgetStorage, private val stash: Bu
     suspend fun update(transform: (BudgetData) -> BudgetData) =
         mutex.withLock {
             if (!initialized) readCurrent()
-            val next = transform(mutableData.value)
+            val next = transform(stored())
             commit(
                 next.copy(
                     deleted =
@@ -378,6 +428,25 @@ class BudgetRepository(private val storage: BudgetStorage, private val stash: Bu
                             .takeLast(200)
                 )
             )
+        }
+
+    /** Saves the unfinished transaction without touching what the screens show. */
+    suspend fun updateDraft(draft: EntryDraft?) =
+        mutex.withLock {
+            if (!initialized) readCurrent()
+            val accepted = stored().acceptDraft(draft).entryDraft
+            if (accepted == mutableDraft.value) return@withLock
+            val encoded = withContext(Dispatchers.Default) { encodeLedger(mutableData.value.copy(entryDraft = accepted)) }
+            val before = mutableDraft.value
+            withContext(NonCancellable) {
+                mutableDraft.value = accepted
+                try {
+                    storage.write(encoded)
+                } catch (e: Throwable) {
+                    mutableDraft.value = before
+                    throw e
+                }
+            }
         }
 
     suspend fun restore(raw: String) {
@@ -403,9 +472,9 @@ class BudgetRepository(private val storage: BudgetStorage, private val stash: Bu
         mutex.withLock {
             val store = requireNotNull(stash) { "Sample mode isn't available here." }
             if (!initialized) readCurrent()
-            val real = mutableData.value
+            val real = stored()
             require(!real.sampleMode) { "Sample data is already showing." }
-            store.write(withContext(Dispatchers.Default) { encodeBackup(real) })
+            store.write(withContext(Dispatchers.Default) { encodeLedger(real) })
             commit(build(real).copy(sampleMode = true))
         }
 
