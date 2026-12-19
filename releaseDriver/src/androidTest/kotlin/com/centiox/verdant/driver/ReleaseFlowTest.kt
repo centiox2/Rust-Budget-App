@@ -75,6 +75,15 @@ class ReleaseFlowTest {
         error("Could not scroll to $selector")
     }
 
+    /** Taps a row and confirms its page opened; a tap during a fling on a slow device is lost. */
+    private fun open(row: BySelector, opened: BySelector) {
+        repeat(3) {
+            scrollClick(row)
+            if (device.wait(Until.hasObject(opened), 5_000)) return
+        }
+        error("Tapping $row did not open $opened")
+    }
+
     private fun scrollClick(selector: BySelector, clearOfNavigation: Boolean = true) {
         scrollFind(selector, clearOfNavigation).click()
         device.waitForIdle()
@@ -164,7 +173,7 @@ class ReleaseFlowTest {
         navigate(By.desc("Home"), By.res("total-balance"))
         assertEquals(balance, amount(node(By.res("total-balance")).text))
         navigate(By.desc("More"), By.res("settings-profile"))
-        scrollClick(By.text("Appearance"))
+        open(By.text("Appearance"), By.text("Accent color"))
         scrollClick(By.desc("Ocean background"))
         scrollFind(By.text("#268CBA"))
         scrollClick(By.res("background-motion"))
@@ -175,7 +184,7 @@ class ReleaseFlowTest {
         device.executeShellCommand("am force-stop $app")
         launch()
         navigate(By.desc("More"), By.res("settings-profile"))
-        scrollClick(By.text("Appearance"))
+        open(By.text("Appearance"), By.text("Accent color"))
         scrollFind(By.text("#268CBA"))
         scrollFind(By.res("background-motion").checked(false))
         screenshot("android-release-appearance.png")
