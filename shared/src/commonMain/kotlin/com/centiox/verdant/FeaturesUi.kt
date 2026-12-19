@@ -43,7 +43,7 @@ fun ForecastCard(data: BudgetData, modifier: Modifier = Modifier, onOpenBills: (
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Month-end forecast", fontSize = 13.sp, color = Muted)
-                AnimatedAmount(end, data.currency, fontSize = 26.sp, color = color, tag = "forecast-end")
+                RollingAmount(end, data.currency, Modifier.fillMaxWidth(), fontSize = 26.sp, color = color, tag = "forecast-end")
             }
             Pill(if (end < 0) "Short" else if (color == Orange) "Tight" else "On track", color)
         }
@@ -102,21 +102,6 @@ fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Amount that counts smoothly to new values. */
-@Composable
-fun AnimatedAmount(value: Long, currency: String, fontSize: TextUnit, color: Color = TextPrimary, tag: String? = null) {
-    val reduced = LocalReducedMotion.current
-    val animated = remember { Animatable(value.toFloat()) }
-    LaunchedEffect(value) { animated.animateTo(value.toFloat(), if (reduced) snap() else tween(700, easing = Emphasized)) }
-    AmountText(
-        displayMoney(animated.value.roundToLong(), currency),
-        Modifier.fillMaxWidth().then(if (tag != null) Modifier.testTag(tag) else Modifier),
-        fontSize = fontSize,
-        color = color,
-    )
-}
-
-private fun Float.roundToLong(): Long = kotlin.math.round(this.toDouble()).toLong()
 
 // =============================================================================================
 // Spending calendar (18)
@@ -294,7 +279,7 @@ fun ReportPage(data: BudgetData, onCategory: (String) -> Unit) {
     SurfaceCard(Modifier.reveal(0).testTag("report-hero")) {
         Text("${monthLabel(month)} in review", fontSize = 13.sp, color = Muted)
         Spacer(Modifier.height(4.dp))
-        AnimatedAmount(r.spent, data.currency, 30.sp)
+        AmountText(displayMoney(r.spent, data.currency), Modifier.fillMaxWidth(), fontSize = 30.sp)
         Text("spent across ${r.transactions} transactions", fontSize = 12.sp, color = Muted)
         if (r.previousSpent > 0) {
             Spacer(Modifier.height(8.dp))

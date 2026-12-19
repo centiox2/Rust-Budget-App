@@ -713,14 +713,6 @@ fun SegmentedControl(
     }
 }
 
-/** A number that glides to new values (instant on first show and with reduced motion). */
-@Composable
-fun animatedLong(target: Long): Long {
-    val reduced = LocalReducedMotion.current
-    val value = remember { Animatable(target.toFloat()) }
-    LaunchedEffect(target) { value.animateTo(target.toFloat(), if (reduced) snap() else tween(650, easing = CubicBezierEasing(.2f, 0f, 0f, 1f))) }
-    return if (value.isRunning) kotlin.math.round(value.value.toDouble()).toLong() else target
-}
 
 private fun Modifier.selectableTab(selected: Boolean, enabled: Boolean, onClick: () -> Unit) =
     this.selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick)

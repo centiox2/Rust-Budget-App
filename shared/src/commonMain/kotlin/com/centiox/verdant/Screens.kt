@@ -2,6 +2,7 @@ package com.centiox.verdant
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -317,11 +318,7 @@ fun HomeScreen(
                     Text(data.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            RoundAction(
-                if (data.hideBalances) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                if (data.hideBalances) "Show balances" else "Hide balances",
-                onTogglePrivacy,
-            )
+            PrivacyToggle(data.hideBalances, onTogglePrivacy)
             RoundAction(Icons.Outlined.NotificationsNone, "View alerts", onAlerts, badge = alertCount)
         }
 
@@ -339,21 +336,15 @@ fun HomeScreen(
             Column(Modifier.fillMaxWidth().padding(22.dp)) {
                 Text("Total balance", fontSize = 13.sp, color = TextPrimary.copy(alpha = .78f))
                 Spacer(Modifier.height(4.dp))
-                BasicText(
-                    displayMoney(animatedLong(totals.balance), data.currency),
-                    style =
-                        LocalTextStyle.current.copy(
-                            fontSize = 36.sp,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-1.2).sp,
-                        ),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 36.sp),
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .testTag("total-balance")
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    maxLines = 1,
+                RollingAmount(
+                    totals.balance,
+                    data.currency,
+                    Modifier.fillMaxWidth(),
+                    fontSize = 36.sp,
+                    color = Color.White,
+                    minFontSize = 16.sp,
+                    letterSpacing = (-1.2).sp,
+                    tag = "total-balance",
                 )
                 val activeAccounts = data.accounts.count { !it.archived }
                 val pendingFees = data.transactions.filter { it.fee?.confirmed == false }.sumOf { it.fee?.amount ?: 0L }
@@ -367,8 +358,8 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BalanceStat("Income", displayMoney(totals.income, data.currency), Icons.Outlined.SouthWest, IncomeGreen, Modifier.weight(1f))
-                    BalanceStat("Spent", displayMoney(totals.spent, data.currency), Icons.Outlined.NorthEast, ExpenseRed, Modifier.weight(1f))
+                    BalanceStat("Income", totals.income, data.currency, Icons.Outlined.SouthWest, IncomeGreen, Modifier.weight(1f))
+                    BalanceStat("Spent", totals.spent, data.currency, Icons.Outlined.NorthEast, ExpenseRed, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))
                 val net = totals.income - totals.spent
@@ -468,7 +459,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun BalanceStat(label: String, value: String, icon: ImageVector, tint: Color, modifier: Modifier) {
+private fun BalanceStat(label: String, value: Long, currency: String, icon: ImageVector, tint: Color, modifier: Modifier) {
     Row(
         modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = .28f)).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -479,7 +470,7 @@ private fun BalanceStat(label: String, value: String, icon: ImageVector, tint: C
         }
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 11.sp, color = TextPrimary.copy(alpha = .7f))
-            AmountText(value, Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color.White, minFontSize = 8.sp)
+            RollingAmount(value, currency, Modifier.fillMaxWidth(), fontSize = 14.sp, color = Color.White, minFontSize = 8.sp)
         }
     }
 }
@@ -1136,7 +1127,7 @@ fun BudgetsScreen(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Spent", fontSize = 12.sp, color = Muted)
-                        AmountText(displayMoney(animatedLong(spent), data.currency), Modifier.fillMaxWidth(), fontSize = 26.sp)
+                        RollingAmount(spent, data.currency, Modifier.fillMaxWidth(), fontSize = 26.sp)
                         Text("of ${displayMoney(total, data.currency)} planned", fontSize = 13.sp, color = Muted)
                     }
                 }
@@ -1278,7 +1269,7 @@ fun AnalyticsScreen(
             if (today().day <= 10 && isCurrent) ReportTeaser(data, { onTools("Report") }, Modifier.reveal(0))
             SurfaceCard(Modifier.reveal(0)) {
                 Text("Spending Overview", fontSize = 13.sp, color = Muted)
-                AmountText(displayMoney(animatedLong(totals.spent), data.currency), Modifier.fillMaxWidth().testTag("analytics-total"), fontSize = 30.sp)
+                RollingAmount(totals.spent, data.currency, Modifier.fillMaxWidth(), fontSize = 30.sp, tag = "analytics-total")
                 if (previous.spent > 0) {
                     val change = ((totals.spent - previous.spent) * 100.0 / previous.spent).roundToInt()
                     Spacer(Modifier.height(6.dp))
@@ -1530,6 +1521,46 @@ fun MoreScreen(data: BudgetData, onOpen: (String) -> Unit, showWidget: Boolean =
                 color = Subtle,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().testTag("settings-footer").padding(vertical = 12.dp),
+            )
+        }
+    }
+}
+
+
+/** Eye button whose icon turns over as balances hide or reveal. */
+@Composable
+private fun PrivacyToggle(hidden: Boolean, onToggle: () -> Unit) {
+    val reduced = LocalReducedMotion.current
+    val haptic = LocalHaptic.current
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        Modifier.pressScale(interaction)
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(CardHigh)
+            .border(1.dp, Hairline, CircleShape)
+            .clickable(interaction, LocalIndication.current, role = Role.Button) {
+                haptic()
+                onToggle()
+            }
+            .semantics { contentDescription = if (hidden) "Show balances" else "Hide balances" },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            hidden,
+            transitionSpec = {
+                if (reduced) EnterTransition.None togetherWith ExitTransition.None
+                else
+                    (fadeIn(tween(220, 60)) + scaleIn(spring(.55f, 420f), initialScale = .6f)) togetherWith
+                        (fadeOut(tween(120)) + scaleOut(tween(160), targetScale = .6f))
+            },
+            label = "Privacy icon",
+        ) { isHidden ->
+            Icon(
+                if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                null,
+                Modifier.size(20.dp),
+                if (isHidden) Lime else TextPrimary,
             )
         }
     }
