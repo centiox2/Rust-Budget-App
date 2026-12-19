@@ -101,16 +101,7 @@ fun Entry.spentIn(category: String): Long {
 }
 
 fun BudgetData.accountBalance(id: String): Long =
-    accounts.firstOrNull { it.id == id }?.openingBalance.orZero() +
-        transactions.sumOf {
-            val fee = it.fee?.amount ?: 0L
-            when {
-                it.type == "transfer" && it.accountId == id -> -it.amount - fee
-                it.type == "transfer" && it.targetAccountId == id -> it.amount
-                it.accountId == id -> (if (it.type == "income") it.amount else -it.amount) - fee
-                else -> 0L
-            }
-        }
+    if (accounts.none { it.id == id }) 0L else index.balances[id] ?: 0L
 
 private fun Long?.orZero() = this ?: 0L
 
@@ -290,6 +281,12 @@ fun validateFeatures(d: BudgetData) {
     }
     require(d.lastBackupDate == null || validDate(d.lastBackupDate)) { "Invalid backup date." }
     validateTariff(d.customTariff)
+    require(d.theme in listOf("dark", "light", "system") && d.language in listOf("en", "sw")) { "Invalid display settings." }
+    require(d.dismissedBills.size <= 500 && d.dismissedBills.all { it.length <= 100 }) { "Invalid bill suggestions." }
+    require(d.transactions.all { e -> e.attachments.size <= 10 && e.attachments.all { Regex("[a-z0-9]{8,64}").matches(it) } }) {
+        "Invalid receipt attachments."
+    }
+    validateDebts(d.debts)
     require(d.smsSince == null || validDate(d.smsSince)) { "Invalid SMS import date." }
     require(
         d.payeeCategories.size <= 2000 &&
@@ -442,7 +439,7 @@ fun periodFromKey(key: String): BudgetPeriod {
 }
 
 fun BudgetData.periodSpending(p: BudgetPeriod, category: String): Long =
-    transactions.filter { p.contains(it.date) }.sumOf { it.spentIn(category) }
+    index.range(p.start.toString(), p.end.toString()).sumOf { it.spentIn(category) }
 
 fun BudgetData.limitsFor(p: BudgetPeriod): Map<String, Long> {
     val base = budgets[p.key].orEmpty()
@@ -455,9 +452,7 @@ fun BudgetData.limitsFor(p: BudgetPeriod): Map<String, Long> {
     if (planned.isEmpty()) return base
     val first = planned.keys.minOf { periodFromKey(it).start }
     val earlier =
-        transactions
-            .filter { it.date >= first.toString() && it.date < p.start.toString() }
-            .groupBy { period(LocalDate.parse(it.date)).key }
+        index.range(first.toString(), p.start.toString()).groupBy { period(LocalDate.parse(it.date)).key }
     val events = (planned.keys + earlier.keys).distinct().sortedBy { periodFromKey(it).start }
     val names = (base.keys + planned.values.flatMap { it.keys }).distinct()
     return names
@@ -499,7 +494,14 @@ fun BudgetData.alerts(): List<Pair<String, String>> {
                     "Keep a portable copy of your transactions, budgets, and settings."
             )
         else emptyList()
-    return budgetAlerts + due + backup
+    val debtAlerts =
+        debts
+            .filter { !it.settled && it.dueDate != null && it.dueDate <= today().plus(3, DateTimeUnit.DAY).toString() }
+            .map {
+                (if (it.lent) "${it.person} owes you" else "You owe ${it.person}") to
+                    "${money(it.remaining, currency)} · ${if (it.dueDate!! < today().toString()) "overdue since" else "due"} ${friendlyDate(it.dueDate)}"
+            }
+    return budgetAlerts + due + debtAlerts + backup
 }
 
 expect fun calculateAmount(expression: String): Long

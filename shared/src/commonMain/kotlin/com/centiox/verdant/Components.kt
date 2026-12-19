@@ -10,8 +10,10 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -41,37 +43,145 @@ import org.jetbrains.compose.resources.painterResource
 // Design tokens
 // ---------------------------------------------------------------------------------------------
 
-val IncomeGreen = Color(0xFF5DD39E)
-val ExpenseRed = Color(0xFFF2777A)
-val Orange = Color(0xFFF0A852)
-val Muted = Color(0xFF98A29B)
-val Subtle = Color(0xFF6E7871)
-val TextPrimary = Color(0xFFF3F5F2)
+/** Every colour the interface uses, for one theme. */
+@Immutable
+data class Palette(
+    val dark: Boolean,
+    val canvas: Color,
+    val card: Color,
+    val cardHigh: Color,
+    val sheet: Color,
+    val dialog: Color,
+    val popup: Color,
+    val nav: Color,
+    val segment: Color,
+    val line: Color,
+    val hairline: Color,
+    val track: Color,
+    val text: Color,
+    val muted: Color,
+    val subtle: Color,
+    val income: Color,
+    val expense: Color,
+    val warning: Color,
+    val error: Color,
+    val transfer: Color,
+    val snackbar: Color,
+    val onSnackbar: Color,
+)
+
+val DarkPalette =
+    Palette(
+        dark = true,
+        canvas = Color(0xFF0A0C0B),
+        card = Color(0xFF141816),
+        cardHigh = Color(0xFF1D2220),
+        sheet = Color(0xFF111513),
+        dialog = Color(0xFF161A18),
+        popup = Color(0xFF1A1F1C),
+        nav = Color(0xFF0D100E),
+        segment = Color(0xFF2A302D),
+        line = Color(0xFF242A27),
+        hairline = Color.White.copy(alpha = .06f),
+        track = Color.White.copy(alpha = .07f),
+        text = Color(0xFFF3F5F2),
+        muted = Color(0xFF98A29B),
+        subtle = Color(0xFF6E7871),
+        income = Color(0xFF5DD39E),
+        expense = Color(0xFFF2777A),
+        warning = Color(0xFFF0A852),
+        error = Color(0xFFF3AD98),
+        transfer = Color(0xFF8FB4E8),
+        snackbar = Color(0xFF222826),
+        onSnackbar = Color(0xFFF3F5F2),
+    )
+
+val LightPalette =
+    Palette(
+        dark = false,
+        canvas = Color(0xFFF3F4F1),
+        card = Color(0xFFFFFFFF),
+        cardHigh = Color(0xFFEFF1ED),
+        sheet = Color(0xFFFBFCFA),
+        dialog = Color(0xFFFFFFFF),
+        popup = Color(0xFFFFFFFF),
+        nav = Color(0xFFFFFFFF),
+        segment = Color(0xFFFFFFFF),
+        line = Color(0xFFE3E6E1),
+        hairline = Color.Black.copy(alpha = .07f),
+        track = Color.Black.copy(alpha = .07f),
+        text = Color(0xFF101512),
+        muted = Color(0xFF5B655F),
+        subtle = Color(0xFF89928B),
+        income = Color(0xFF128A55),
+        expense = Color(0xFFD03B3F),
+        warning = Color(0xFFB86E0B),
+        error = Color(0xFFC0392B),
+        transfer = Color(0xFF2F6FCB),
+        snackbar = Color(0xFF1C211E),
+        onSnackbar = Color(0xFFF3F5F2),
+    )
+
+val LocalPalette = staticCompositionLocalOf { DarkPalette }
+
+val IncomeGreen: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.income
+val ExpenseRed: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.expense
+val Orange: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.warning
+val Muted: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
+val Subtle: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.subtle
+val TextPrimary: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.text
+val TransferBlue: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.transfer
 
 /** Page background. */
-val Canvas = Color(0xFF0A0C0B)
+val Canvas: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.canvas
 
 /** Raised card surface. */
-val Card = Color(0xFF141816)
+val Card: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.card
 
 /** Inputs, chips and nested surfaces inside cards. */
-val CardHigh = Color(0xFF1D2220)
-val Line = Color(0xFF242A27)
-val Hairline = Color.White.copy(alpha = .06f)
+val CardHigh: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.cardHigh
+val Line: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.line
+val Hairline: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.hairline
+val Track: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.track
 
 val LocalAccent = staticCompositionLocalOf { Color(0xFF5FD08F) }
+val LocalOnAccent = staticCompositionLocalOf { Color(0xFF07110B) }
 val LocalLedger = staticCompositionLocalOf { BudgetData() }
 val LocalReducedMotion = staticCompositionLocalOf { false }
 val LocalHaptic = staticCompositionLocalOf<() -> Unit> { {} }
 val Lime: Color
-    @Composable get() = LocalAccent.current
+    @Composable @ReadOnlyComposable get() = LocalAccent.current
 
 /** Readable text drawn on top of a solid accent fill. */
-val OnAccent = Color(0xFF07110B)
+val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = LocalOnAccent.current
 
+/** Accent bright enough for dark surfaces. */
 fun themeAccent(hex: String): Color {
     var color = backgroundColor(hex)
     while (color.luminance() < .32f) color = lerp(color, Color.White, .08f)
+    return color
+}
+
+/** Accent dark enough to read as text on light surfaces. */
+fun lightAccent(hex: String): Color {
+    var color = backgroundColor(hex)
+    var guard = 0
+    while (color.luminance() > .16f && guard++ < 40) color = lerp(color, Color.Black, .06f)
+    while (color.luminance() < .05f && guard++ < 80) color = lerp(color, Color.White, .06f)
     return color
 }
 
@@ -89,18 +199,28 @@ fun VerdantTheme(
             Font(Res.font.poppins_regular, FontWeight.Normal),
             Font(Res.font.poppins_semibold, FontWeight.SemiBold),
         )
+    val dark =
+        when (data.theme) {
+            "light" -> false
+            "system" -> isSystemInDarkTheme()
+            else -> true
+        }
+    val palette = if (dark) DarkPalette else LightPalette
     val accent by
         animateColorAsState(
-            themeAccent(data.backgroundColor),
+            if (dark) themeAccent(data.backgroundColor) else lightAccent(data.backgroundColor),
             tween(if (data.reducedMotion) 0 else 350),
             label = "App palette",
         )
     CompositionLocalProvider(
+        LocalPalette provides palette,
         LocalAccent provides accent,
+        LocalOnAccent provides if (dark) Color(0xFF07110B) else Color.White,
         LocalLedger provides data,
         LocalReducedMotion provides data.reducedMotion,
         LocalHaptic provides if (data.haptics) haptic else ({}),
-        LocalContentColor provides TextPrimary,
+        LocalContentColor provides palette.text,
+        LocalStrings provides stringsFor(data.language),
         LocalTextStyle provides
             androidx.compose.ui.text.TextStyle(fontFamily = family, fontSize = 14.sp),
         androidx.compose.foundation.text.selection.LocalTextSelectionColors provides
@@ -381,7 +501,7 @@ fun SectionHeader(
 @Composable
 fun GroupLabel(text: String) {
     Text(
-        text.uppercase(),
+        tr(text).uppercase(),
         Modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp),
         fontSize = 11.sp,
         letterSpacing = 1.1.sp,
@@ -550,42 +670,56 @@ fun SegmentedControl(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: (String) -> Boolean = { true },
-    colorFor: (String) -> Color? = { null },
+    colorFor: @Composable (String) -> Color? = { null },
 ) {
     val reduced = LocalReducedMotion.current
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CardHigh).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        options.forEach { (value, label) ->
-            val isOn = value == selected
-            val highlight = colorFor(value) ?: Lime
-            val fill by
-                animateColorAsState(
-                    if (isOn) Color(0xFF2A302D) else Color.Transparent,
-                    tween(if (reduced) 0 else 160),
-                    label = "Segment",
-                )
-            val on = enabled(value)
-            Box(
-                Modifier.weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(fill)
-                    .selectableTab(isOn, on) { onSelect(value) }
-                    .heightIn(min = 40.dp)
-                    .padding(horizontal = 6.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    fontSize = 13.sp,
-                    fontWeight = if (isOn) FontWeight.SemiBold else null,
-                    color = if (!on) Subtle else if (isOn) highlight else Muted,
-                    maxLines = 1,
-                )
+    val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val palette = LocalPalette.current
+    BoxWithConstraints(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CardHigh).padding(4.dp)) {
+        val gap = 4.dp
+        val segment = (maxWidth - gap * (options.size - 1)) / options.size
+        val offset by
+            animateDpAsState(
+                (segment + gap) * index,
+                if (reduced) snap() else spring(dampingRatio = .78f, stiffness = 520f),
+                label = "Segment indicator",
+            )
+        Box(
+            Modifier.offset(x = offset)
+                .width(segment)
+                .height(40.dp)
+                .then(if (palette.dark) Modifier else Modifier.shadow(3.dp, RoundedCornerShape(11.dp), ambientColor = Color.Black.copy(alpha = .12f), spotColor = Color.Black.copy(alpha = .12f)))
+                .clip(RoundedCornerShape(11.dp))
+                .background(palette.segment)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            options.forEach { (value, label) ->
+                val isOn = value == selected
+                val highlight = colorFor(value) ?: Lime
+                val on = enabled(value)
+                val tint by animateColorAsState(if (!on) Subtle else if (isOn) highlight else Muted, tween(if (reduced) 0 else 200), label = "Segment text")
+                Box(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(11.dp))
+                        .selectableTab(isOn, on) { onSelect(value) }
+                        .height(40.dp)
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, fontSize = 13.sp, fontWeight = if (isOn) FontWeight.SemiBold else null, color = tint, maxLines = 1)
+                }
             }
         }
     }
+}
+
+/** A number that glides to new values (instant on first show and with reduced motion). */
+@Composable
+fun animatedLong(target: Long): Long {
+    val reduced = LocalReducedMotion.current
+    val value = remember { Animatable(target.toFloat()) }
+    LaunchedEffect(target) { value.animateTo(target.toFloat(), if (reduced) snap() else tween(650, easing = CubicBezierEasing(.2f, 0f, 0f, 1f))) }
+    return if (value.isRunning) kotlin.math.round(value.value.toDouble()).toLong() else target
 }
 
 private fun Modifier.selectableTab(selected: Boolean, enabled: Boolean, onClick: () -> Unit) =
@@ -640,6 +774,7 @@ fun EntryRow(
                 if (showDate) add(relativeDay(entry.date))
                 else if (entry.type != "transfer" && ledger.accounts.count { !it.archived } > 1)
                     add(ledger.accountName(entry.accountId))
+                if (entry.attachments.isNotEmpty()) add("receipt")
                 if (entry.fee != null && entry.fee.amount > 0)
                     add("fee ${displayMoney(entry.fee.amount, currency)}${if (entry.fee.confirmed) "" else " est."}")
             }
@@ -647,7 +782,7 @@ fun EntryRow(
     val iconTint =
         when (entry.type) {
             "income" -> IncomeGreen
-            "transfer" -> Color(0xFF8FB4E8)
+            "transfer" -> TransferBlue
             else -> categoryColor(if (entry.splits.isNotEmpty()) entry.splits.first().category else entry.category)
         }
     Row(
@@ -683,6 +818,7 @@ fun EntryRow(
     }
 }
 
+@Composable
 fun amountColor(entry: Entry): Color =
     when (entry.type) {
         "income" -> IncomeGreen
@@ -728,6 +864,7 @@ fun DayHeader(date: String, net: Long, currency: String) {
 // Progress and charts
 // ---------------------------------------------------------------------------------------------
 
+@Composable
 fun budgetColor(used: Long, limit: Long, accent: Color): Color =
     when {
         limit <= 0 -> accent
@@ -747,7 +884,7 @@ fun Progress(value: Float, modifier: Modifier = Modifier, color: Color = Lime, h
             tween(if (reduced) 0 else 600, easing = FastOutSlowInEasing),
             label = "Budget progress",
         )
-    Box(modifier.fillMaxWidth().height(height).clip(CircleShape).background(Color.White.copy(alpha = .07f))) {
+    Box(modifier.fillMaxWidth().height(height).clip(CircleShape).background(Track)) {
         Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(color))
     }
 }
@@ -765,11 +902,12 @@ fun Ring(
     val animated = remember { Animatable(0f) }
     LaunchedEffect(value) { animated.animateTo(value.coerceIn(0f, 1f), tween(if (reduced) 0 else 800, easing = FastOutSlowInEasing)) }
     Box(modifier, contentAlignment = Alignment.Center) {
+        val track = Track
         Canvas(Modifier.matchParentSize()) {
             val w = stroke.toPx()
             val inset = w / 2
             val arcSize = Size(size.width - w, size.height - w)
-            drawArc(Color.White.copy(alpha = .07f), 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(w))
+            drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(w))
             drawArc(color, -90f, 360f * animated.value, false, Offset(inset, inset), arcSize, style = Stroke(w, cap = StrokeCap.Round))
         }
         content()
@@ -786,12 +924,13 @@ fun Donut(slices: List<Pair<Color, Long>>, modifier: Modifier = Modifier, stroke
         reveal.animateTo(1f, tween(if (reduced) 0 else 800, easing = FastOutSlowInEasing))
     }
     Box(modifier, contentAlignment = Alignment.Center) {
+        val track = Track
         Canvas(Modifier.matchParentSize()) {
             val total = slices.sumOf { it.second }.coerceAtLeast(1)
             val w = stroke.toPx()
             val inset = w / 2
             val arc = Size(size.width - w, size.height - w)
-            drawArc(Color.White.copy(alpha = .06f), 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
+            drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
             var start = -90f
             val gap = if (slices.size > 1) 2f else 0f
             slices.forEach { (color, value) ->
@@ -813,11 +952,12 @@ fun DailyBars(values: List<Long>, highlight: Int?, modifier: Modifier = Modifier
         reveal.snapTo(0f)
         reveal.animateTo(1f, tween(if (reduced) 0 else 700, easing = FastOutSlowInEasing))
     }
+    val track = Track
     Canvas(modifier) {
         val max = values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
         (0..3).forEach { i ->
             val y = size.height * i / 3f
-            drawLine(Color.White.copy(alpha = .05f), Offset(0f, y), Offset(size.width, y), 1f)
+            drawLine(track, Offset(0f, y), Offset(size.width, y), 1f)
         }
         if (values.isEmpty()) return@Canvas
         val slot = size.width / values.size
@@ -826,7 +966,7 @@ fun DailyBars(values: List<Long>, highlight: Int?, modifier: Modifier = Modifier
             val h = if (v == 0L) 3f else (v.toFloat() / max * size.height * .94f * reveal.value).coerceAtLeast(3f)
             val left = i * slot + (slot - barWidth) / 2
             val c =
-                if (v == 0L) Color.White.copy(alpha = .06f)
+                if (v == 0L) track
                 else if (highlight == null || i == highlight) color
                 else color.copy(alpha = .45f)
             drawRoundRect(c, Offset(left, size.height - h), Size(barWidth, h), CornerRadius(barWidth / 2))
@@ -863,13 +1003,14 @@ fun SpendingLine(
         reveal.snapTo(0f)
         reveal.animateTo(1f, tween(if (reduced) 0 else 750, easing = FastOutSlowInEasing))
     }
+    val track = Track
     Canvas(modifier) {
         val max = values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
         val baseline = size.height * .9f
         if (grid)
             (0..4).forEach { i ->
                 val y = size.height * .1f + i * size.height * .2f
-                drawLine(Color.White.copy(alpha = .06f), Offset(0f, y), Offset(size.width, y), 1f)
+                drawLine(track, Offset(0f, y), Offset(size.width, y), 1f)
             }
         if (values.size < 2) return@Canvas
         val points =
@@ -930,8 +1071,10 @@ private val categoryPalette =
 fun categoryColor(name: String): Color {
     val key = LocalLedger.current.categoryIconKey(name)
     val index = categories.indexOf(key)
-    return if (index >= 0 && key == name) categoryPalette[index]
-    else categoryPalette[(name.hashCode().let { if (it < 0) -it else it }) % categoryPalette.size]
+    val base =
+        if (index >= 0 && key == name) categoryPalette[index]
+        else categoryPalette[(name.hashCode().let { if (it < 0) -it else it }) % categoryPalette.size]
+    return if (LocalPalette.current.dark) base else lerp(base, Color.Black, .32f)
 }
 
 @Composable

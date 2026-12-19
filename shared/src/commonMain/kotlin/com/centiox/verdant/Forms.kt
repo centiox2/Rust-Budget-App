@@ -3,11 +3,15 @@
 package com.centiox.verdant
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import org.jetbrains.compose.resources.decodeToImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
@@ -140,6 +144,9 @@ fun EntrySheet(
             )
         }
     var calculator by remember { mutableStateOf(false) }
+    val platform = LocalPlatform.current
+    var photos by rememberSaveable(entry?.id) { mutableStateOf(ArrayList(entry?.attachments.orEmpty())) }
+    var viewing by remember { mutableStateOf<String?>(null) }
     var calculatorInput by remember { mutableStateOf("") }
     var feeEnabled by
         rememberSaveable(entry?.id) {
@@ -288,7 +295,7 @@ fun EntrySheet(
     val focus = LocalFocusManager.current
     val sheetState = rememberSheetController()
     var details by rememberSaveable(entry?.id) {
-        mutableStateOf(note.isNotBlank() || splitCategories.isNotEmpty() || (restoring?.cleared ?: entry?.cleared ?: false))
+        mutableStateOf(note.isNotBlank() || splitCategories.isNotEmpty() || entry?.attachments?.isNotEmpty() == true || (restoring?.cleared ?: entry?.cleared ?: false))
     }
     fun save() {
         if (busy) return
@@ -327,10 +334,12 @@ fun EntrySheet(
                             )
                                 entry.fee.copy(confirmed = feeConfirmed)
                             else manualFee(zeroOrAmount(feeInput), feeKind, principalValue, feeConfirmed),
+                            attachments = photos.toList(),
                         )
                     validate(ledger.copy(transactions = listOf(next)))
                     onSave(next)
                     completed.value = true
+                    entry?.attachments.orEmpty().filter { it !in photos }.forEach(platform.deletePhoto)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -349,7 +358,7 @@ fun EntrySheet(
     val typeColor =
         when (type) {
             "income" -> IncomeGreen
-            "transfer" -> Color(0xFF8FB4E8)
+            "transfer" -> TransferBlue
             else -> ExpenseRed
         }
     SheetOverlay(
@@ -393,7 +402,7 @@ fun EntrySheet(
                 colorFor = {
                     when (it) {
                         "income" -> IncomeGreen
-                        "transfer" -> Color(0xFF8FB4E8)
+                        "transfer" -> TransferBlue
                         else -> ExpenseRed
                     }
                 },
@@ -627,6 +636,44 @@ fun EntrySheet(
             AnimatedVisibility(details) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Field("Note · optional", note, { note = it.take(1000) })
+                    if (platform.pickPhoto != null || photos.isNotEmpty())
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Receipts", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(start = 4.dp))
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                photos.forEach { id ->
+                                    Box {
+                                        ReceiptThumb(id, 76.dp) { viewing = id }
+                                        Box(
+                                            Modifier.align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = .6f))
+                                                .clickable { photos = ArrayList(photos - id) }
+                                                .semantics { contentDescription = "Remove receipt" },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Outlined.Close, null, Modifier.size(12.dp), Color.White)
+                                        }
+                                    }
+                                }
+                                val pick = platform.pickPhoto
+                                if (pick != null && photos.size < 10)
+                                    Column(
+                                        Modifier.size(76.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .border(1.dp, Hairline, RoundedCornerShape(14.dp))
+                                            .background(CardHigh)
+                                            .clickable { pick { id -> if (id != null) photos = ArrayList(photos + id) } }
+                                            .semantics { contentDescription = "Add receipt photo" },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(Icons.Outlined.Add, null, Modifier.size(20.dp), Lime)
+                                        Text("Photo", fontSize = 11.sp, color = Muted)
+                                    }
+                            }
+                        }
                     ToggleRow("Cleared", "This transaction matches your account statement.", cleared, { cleared = it })
                     if (type == "expense") {
                         splitCategories.forEachIndexed { i, c ->
@@ -692,6 +739,11 @@ fun EntrySheet(
                 modifier = Modifier.testTag("save-entry"),
             )
         }
+    }
+    viewing?.let { id -> ReceiptViewer(id) { viewing = null } }
+    val addedPhotos by rememberUpdatedState(photos.filter { it !in entry?.attachments.orEmpty() })
+    DisposableEffect(Unit) {
+        onDispose { if (!completed.value) addedPhotos.forEach(platform.deletePhoto) }
     }
     if (calculator)
         Editor(
@@ -883,6 +935,39 @@ fun ChipGroup(label: String, content: @Composable () -> Unit) {
         Text(label, fontSize = 12.sp, color = Muted, modifier = Modifier.padding(start = 4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             content()
+        }
+    }
+}
+
+
+@Composable
+fun ReceiptThumb(id: String, size: Dp, onClick: () -> Unit) {
+    val platform = LocalPlatform.current
+    val bitmap by
+        produceState<ImageBitmap?>(null, id) {
+            value = runCatching { platform.loadPhoto?.invoke(id)?.decodeToImageBitmap() }.getOrNull()
+        }
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(CardHigh).clickable(onClick = onClick).semantics { contentDescription = "Receipt photo" },
+        contentAlignment = Alignment.Center,
+    ) {
+        val image = bitmap
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(Icons.Outlined.ReceiptLong, null, Modifier.size(22.dp), Subtle)
+    }
+}
+
+@Composable
+fun ReceiptViewer(id: String, onDismiss: () -> Unit) {
+    val platform = LocalPlatform.current
+    val bitmap by produceState<ImageBitmap?>(null, id) { value = runCatching { platform.loadPhoto?.invoke(id)?.decodeToImageBitmap() }.getOrNull() }
+    OverlayWindow(onDismiss) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .92f)).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
+            val image = bitmap
+            if (image != null) Image(image, "Receipt photo", Modifier.fillMaxWidth().padding(16.dp), contentScale = ContentScale.Fit)
+            IconButton(onDismiss, Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
+                Icon(Icons.Outlined.Close, "Close receipt", Modifier.size(22.dp), Color.White)
+            }
         }
     }
 }

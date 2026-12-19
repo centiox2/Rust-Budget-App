@@ -44,9 +44,11 @@ fun App(
     onQuickAddConsumed: () -> Unit = {},
     requestedTools: String? = null,
     onRequestedToolsConsumed: () -> Unit = {},
+    requestedEdit: String? = null,
+    onRequestedEditConsumed: () -> Unit = {},
 ) {
     val data by repository.data.collectAsState()
-    VerdantTheme(data, platform.haptic) {
+    VerdantTheme(data, platform.haptic) { CompositionLocalProvider(LocalPlatform provides platform) {
         val reduced = data.reducedMotion
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
@@ -122,6 +124,7 @@ fun App(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    ErrorLog.record("action", e)
                     result = e.message ?: "Something went wrong. Your saved data is unchanged."
                 } finally {
                     busy = false
@@ -133,11 +136,41 @@ fun App(
         fun notify(message: String) {
             scope.launch { snackbar.showSnackbar(message) }
         }
+        fun toggleSample() {
+            if (data.sampleMode)
+                action("Your real data is back.") {
+                    repository.exitSample()
+                    pageName = Page.Home.name
+                    month = currentMonth()
+                    workspace = null
+                }
+            else confirm = "sample"
+        }
+        fun importStatement() {
+            val pick = platform.importStatement ?: return
+            pick { raw ->
+                if (raw != null)
+                    action("") {
+                        var message = ""
+                        repository.update { d ->
+                            val (result, parsed) = d.importMpesaStatement(raw)
+                            message =
+                                if (result.added.isEmpty() && parsed.messages.isNotEmpty()) "Everything in this statement is already recorded."
+                                else "Added ${result.added.size} transaction${if (result.added.size == 1) "" else "s"} · fees ${money(result.added.sumOf { it.fee?.amount ?: 0L }, d.currency)}" +
+                                    if (parsed.skipped > 0) " · ${parsed.skipped} skipped (Fuliza, failed or unknown)" else ""
+                            result.data
+                        }
+                        notify(message)
+                    }
+            }
+        }
         fun openHub(key: String) {
             when (key) {
                 "Profile",
                 "Period",
+                "Language",
                 "Preferences" -> hubEditor = key
+                "Sample" -> toggleSample()
                 "Reset" -> confirm = "reset"
                 "Widget" -> platform.pinWidget?.invoke()
                 else -> workspace = key
@@ -207,6 +240,12 @@ fun App(
                 onQuickAddConsumed()
             }
         }
+        LaunchedEffect(requestedEdit, ready, data.onboarded) {
+            if (requestedEdit != null && ready && data.onboarded) {
+                data.transactions.firstOrNull { it.id == requestedEdit }?.let { edit(it) }
+                onRequestedEditConsumed()
+            }
+        }
         LaunchedEffect(requestedTools, ready, data.onboarded) {
             if (requestedTools != null && ready && data.onboarded) {
                 workspace = requestedTools
@@ -214,8 +253,9 @@ fun App(
             }
         }
         // Catch up on M-Pesa messages that arrived while the app was closed.
-        LaunchedEffect(ready, data.onboarded, data.smsImport) {
-            if (ready && data.onboarded && data.smsImport) runCatching { platform.scanMpesaInbox?.invoke() }
+        LaunchedEffect(ready, data.onboarded, data.smsImport, data.sampleMode) {
+            if (ready && data.onboarded && data.smsImport && !data.sampleMode)
+                runCatching { platform.scanMpesaInbox?.invoke() }.onFailure { ErrorLog.record("inbox scan", it) }
         }
         fun exportBackup() {
             scope.launch {
@@ -288,6 +328,9 @@ fun App(
                                 }
                         }
                     else -> {
+                        AnimatedVisibility(data.sampleMode, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                            SampleBanner(::toggleSample)
+                        }
                         Box(Modifier.weight(1f)) {
                             AnimatedContent(
                                 page,
@@ -405,6 +448,7 @@ fun App(
                                                     },
                                                     { workspace = "Fees" },
                                                     { month = it },
+                                                    ::openHub,
                                                 )
                                             Page.Settings -> MoreScreen(data, ::openHub, platform.pinWidget != null)
                                         }
@@ -451,6 +495,13 @@ fun App(
                             platform,
                             onBackup = ::exportBackup,
                             onMessage = ::notify,
+                            onImportStatement = if (platform.importStatement != null) ::importStatement else null,
+                            onSample = if (repository.supportsSampleMode) ::toggleSample else null,
+                            onCategory = { c ->
+                                workspace = null
+                                month = shiftMonth(currentMonth(), -1)
+                                showTransactions("expense", c)
+                            },
                         )
                     }
                 }
@@ -467,6 +518,7 @@ fun App(
             "Profile" -> ProfileEditor(data, { hubEditor = null }, repository::update)
             "Period" -> PeriodEditor(data, { hubEditor = null }, repository::update)
             "Preferences" -> PreferencesEditor(data, platform, { hubEditor = null }, repository::update)
+            "Language" -> LanguageEditor(data, { hubEditor = null }, repository::update)
         }
         val editing = data.transactions.find { it.id == editingId } ?: seed
         if (ready && data.onboarded && sheet == "entry")
@@ -525,7 +577,20 @@ fun App(
                     scope.launch { snackbar.showSnackbar("Budgets saved.") }
                 },
             )
-        if (confirm != null)
+        if (confirm == "sample")
+            SampleDataDialog(
+                onConfirm = {
+                    confirm = null
+                    action("Sample data loaded.") {
+                        repository.enterSample { richSampleData(it) }
+                        pageName = Page.Home.name
+                        month = currentMonth()
+                        workspace = null
+                    }
+                },
+                onDismiss = { confirm = null },
+            )
+        else if (confirm != null)
             AlertDialog(
                 onDismissRequest = { if (!busy) dismissConfirm() },
                 title = {
@@ -670,5 +735,6 @@ fun App(
                 onExternalBackupConsumed()
                 showTransactions()
             }
+    }
     }
 }

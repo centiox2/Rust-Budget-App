@@ -30,9 +30,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.*
 
-val LocalContentColor = staticCompositionLocalOf { Color(0xFFF5F5F0) }
+val LocalContentColor = staticCompositionLocalOf { Color(0xFFF3F5F2) }
 val LocalTextStyle = staticCompositionLocalOf { TextStyle(fontSize = 14.sp) }
-val ErrorColor = Color(0xFFF3AD98)
+val ErrorColor: Color
+    @Composable @ReadOnlyComposable get() = LocalPalette.current.error
 
 @Composable
 fun Text(
@@ -50,7 +51,7 @@ fun Text(
 ) {
     val base = LocalTextStyle.current
     BasicText(
-        text,
+        tr(text),
         modifier,
         style =
             base.copy(
@@ -140,7 +141,7 @@ fun OutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = RoundedCornerShape(14.dp),
-    border: BorderStroke = BorderStroke(1.dp, Color.White.copy(alpha = .12f)),
+    border: BorderStroke = BorderStroke(1.dp, LocalPalette.current.hairline),
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
     content: @Composable RowScope.() -> Unit,
 ) = Button(onClick, modifier, enabled, shape, border, Color.Transparent, contentPadding, content)
@@ -378,13 +379,13 @@ fun Switch(
         Box(
             Modifier.size(44.dp, 24.dp)
                 .clip(CircleShape)
-                .background(if (checked) Lime else Color.White.copy(alpha = .12f))
+                .background(if (checked) Lime else Track)
         ) {
             Box(
                 Modifier.offset(x = (3 + 20 * progress).dp, y = 3.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(if (checked) OnAccent else Color.White.copy(alpha = .75f))
+                    .background(if (checked) OnAccent else if (LocalPalette.current.dark) Color.White.copy(alpha = .75f) else Color.White)
             )
         }
     }
@@ -394,6 +395,8 @@ fun Switch(
 fun Slider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
     val accent = Lime
     val change by rememberUpdatedState(onValueChange)
+    val track = Track
+    val knob = Card
     Canvas(
         modifier
             .height(40.dp)
@@ -426,7 +429,7 @@ fun Slider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Mo
         val y = size.height / 2
         val x = inset + (size.width - 2 * inset) * value
         drawLine(
-            Color.White.copy(alpha = .15f),
+            track,
             Offset(inset, y),
             Offset(size.width - inset, y),
             3.dp.toPx(),
@@ -434,7 +437,7 @@ fun Slider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Mo
         )
         drawLine(accent, Offset(inset, y), Offset(x, y), 3.dp.toPx(), StrokeCap.Round)
         drawCircle(accent, 7.dp.toPx(), Offset(x, y))
-        drawCircle(Card, 3.dp.toPx(), Offset(x, y))
+        drawCircle(knob, 3.dp.toPx(), Offset(x, y))
     }
 }
 
@@ -515,7 +518,7 @@ fun SheetOverlay(
                     .heightIn(max = maxHeight * .94f)
                     .graphicsLayer { translationY = size.height * sheetState.fraction.value }
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(Color(0xFF111513))
+                    .background(LocalPalette.current.sheet)
                     .border(1.dp, Hairline, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .pointerInput(Unit) { detectTapGestures {} }
             ) {
@@ -523,7 +526,7 @@ fun SheetOverlay(
                     Box(
                         Modifier.size(40.dp, 4.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = .18f))
+                            .background(LocalPalette.current.subtle.copy(alpha = .4f))
                     )
                 }
                 content()
@@ -563,7 +566,7 @@ fun AlertDialog(
                     .fillMaxWidth()
                     .heightIn(max = 720.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xFF161A18))
+                    .background(LocalPalette.current.dialog)
                     .border(1.dp, Hairline, RoundedCornerShape(26.dp))
                     .pointerInput(Unit) { detectTapGestures {} }
                     .padding(24.dp),
@@ -611,7 +614,7 @@ fun DropdownMenu(
                 Modifier.width(260.dp)
                     .heightIn(max = 340.dp)
                     .clip(RoundedCornerShape(17.dp))
-                    .background(Color(0xFF1A1F1C))
+                    .background(LocalPalette.current.popup)
                     .border(1.dp, Line, RoundedCornerShape(17.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(6.dp),
@@ -685,7 +688,7 @@ fun SnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     ) {
         Row(
             Modifier.clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF222826))
+                .background(LocalPalette.current.snackbar)
                 .border(1.dp, Hairline, RoundedCornerShape(16.dp))
                 .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                 .heightIn(min = 44.dp)
@@ -706,7 +709,7 @@ fun SnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
 @Composable
 fun BottomNavigation(selected: Page, onSelect: (Page) -> Unit) {
     val reduced = LocalReducedMotion.current
-    Column(Modifier.fillMaxWidth().background(Color(0xFF0D100E))) {
+    Column(Modifier.fillMaxWidth().background(LocalPalette.current.nav)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
             Page.entries.forEach { page ->
@@ -751,7 +754,7 @@ fun BottomNavigation(selected: Page, onSelect: (Page) -> Unit) {
                         Icon(page.icon, null, Modifier.size(21.dp), tint)
                     }
                     BasicText(
-                        page.label,
+                        tr(page.label),
                         Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                         style =
                             LocalTextStyle.current.copy(

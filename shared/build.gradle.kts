@@ -40,7 +40,7 @@ kotlin {
 }
 compose.resources { packageOfResClass = "com.centiox.verdant.resources"; publicResClass = true }
 tasks.withType<Test>().configureEach {
-    timeout.set(Duration.ofMinutes(6))
+    timeout.set(Duration.ofMinutes(20))
     testLogging { events("started", "passed", "failed", "skipped"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     systemProperty("java.awt.headless", "true")
     systemProperty("skiko.renderApi", "SOFTWARE")

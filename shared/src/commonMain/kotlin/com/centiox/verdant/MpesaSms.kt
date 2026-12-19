@@ -169,9 +169,12 @@ private fun uniqueName(existing: List<Account>, base: String): String {
  * Records new M-Pesa confirmations. Each M-Pesa code becomes one transaction, so importing the
  * same message twice (live receiver + inbox scan) is harmless, and deleted records stay deleted.
  */
-fun BudgetData.importMpesaMessages(bodies: List<String>, since: String? = smsSince): SmsImport {
+fun BudgetData.importMpesaMessages(bodies: List<String>, since: String? = smsSince): SmsImport =
+    importMpesaParsed(bodies.mapNotNull(::parseMpesaSms), since)
+
+fun BudgetData.importMpesaParsed(messages: List<MpesaMessage>, since: String? = smsSince): SmsImport {
     val parsed =
-        bodies.mapNotNull(::parseMpesaSms)
+        messages
             .distinctBy { it.code }
             .filter { since == null || it.date >= since }
     val known = (transactions.map { it.id } + deleted.map { it.entry.id }).toSet()

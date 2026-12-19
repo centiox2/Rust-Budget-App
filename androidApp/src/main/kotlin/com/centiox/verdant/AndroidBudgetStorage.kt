@@ -91,5 +91,5 @@ class AndroidBudgetStorage(
             }
         }
 
-    suspend fun delete() = withContext(Dispatchers.IO) { file.delete() }
+    override suspend fun delete() = withContext(Dispatchers.IO) { file.delete() }
 }

@@ -201,8 +201,9 @@ class UiTest {
             onNodeWithContentDescription("Insights").performClick()
             save("coherent-insights-$scale.png")
             repeat(2) { onNodeWithTag("analytics-scroll").performTouchInput { swipeUp() } }
-            onNodeWithText("Record 997").performScrollTo()
-            assertAboveNavigation(onNodeWithText("Record 997"))
+            val largest = hasText("Record 997") and hasAnyAncestor(hasTestTag("analytics-recent"))
+            onNode(largest).performScrollTo()
+            assertAboveNavigation(onNode(largest))
             save("coherent-insights-bottom-$scale.png")
             onNodeWithTag("analytics-total").performScrollTo().assertIsDisplayed()
             onNodeWithContentDescription("More").performClick()

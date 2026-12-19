@@ -34,7 +34,18 @@ class PlatformServices(
     val requestSmsAccess: ((Boolean) -> Unit) -> Unit = { it(false) },
     /** Reads the inbox and records any new M-Pesa messages. */
     val scanMpesaInbox: (suspend () -> Unit)? = null,
+    /** Picks a receipt photo and stores it privately; returns its id. */
+    val pickPhoto: (((String?) -> Unit) -> Unit)? = null,
+    val loadPhoto: (suspend (String) -> ByteArray?)? = null,
+    val deletePhoto: (String) -> Unit = {},
+    /** Renders and saves a PDF statement. */
+    val exportPdf: ((StatementDoc) -> Unit)? = null,
+    /** Picks an M-Pesa statement (PDF or CSV) and returns its text. */
+    val importStatement: (((String?) -> Unit) -> Unit)? = null,
+    val name: String = "Desktop",
 )
+
+val LocalPlatform = androidx.compose.runtime.staticCompositionLocalOf { PlatformServices() }
 
 @Composable
 fun ToolRow(
@@ -161,6 +172,10 @@ val planningTitles =
         "Templates" to "Templates",
         "Deleted" to "Recently deleted",
         "Review" to "Categorise payments",
+        "Debts" to "Debts & loans",
+        "Report" to "Monthly report",
+        "Calculators" to "Calculators",
+        "Diagnostics" to "Diagnostics",
     )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -178,7 +193,11 @@ fun PlanningScreen(
     platform: PlatformServices,
     onBackup: () -> Unit = { onExport(encodeBackup(data)) },
     onMessage: (String) -> Unit = {},
+    onImportStatement: (() -> Unit)? = null,
+    onSample: (() -> Unit)? = null,
+    onCategory: (String) -> Unit = {},
 ) {
+    var statementEditor by remember { mutableStateOf(false) }
     val start = if (initial == "Tools") "Data" else initial
     var tab by rememberSaveable(start) { mutableStateOf(start) }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -378,6 +397,7 @@ fun PlanningScreen(
                     }
                 }
                 "Payments" -> {
+                    BillSuggestions(data, update, ::act)
                     PrimaryButton("Add bill or income", { edit("recurring") }, icon = Icons.Outlined.Add)
                     Text(
                         "Scheduled items don't change your balance until you mark them paid.",
@@ -486,14 +506,20 @@ fun PlanningScreen(
                     FeeReport(data, onExport)
                 }
                 "Review" -> ReviewPage(data, update, ::act)
+                "Debts" -> DebtsPage(data, update, ::act)
+                "Report" -> ReportPage(data, onCategory)
+                "Calculators" -> CalculatorsPage(data, onNew)
+                "Diagnostics" -> DiagnosticsPage(data, platform, onExport)
                 "FeeRates" -> FeeRatesPage(data, update, ::act)
-                "Sms" -> SmsPage(data, update, platform, onMessage, ::act)
-                "Appearance" ->
+                "Sms" -> SmsPage(data, update, platform, onMessage, ::act, onImportStatement)
+                "Appearance" -> {
+                    SurfaceCard { ThemePicker(data) { theme -> act { update { it.copy(theme = theme) } } } }
                     SurfaceCard {
                         AppearancePanel(data, false) { hex, moving ->
                             act { update { it.copy(backgroundColor = hex, animateBackground = moving) } }
                         }
                     }
+                }
                 "Data" -> {
                     SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
                         NavRow(Icons.Outlined.FileDownload, "Export backup", data.lastBackupDate?.let { "Last backup ${friendlyDate(it)}" } ?: "Full JSON copy of everything", onClick = onBackup)
@@ -507,6 +533,22 @@ fun PlanningScreen(
                         NavRow(Icons.Outlined.FileDownload, "CSV export", "All transactions for Excel or Sheets") { onExport(exportCsv(data)) }
                         RowDivider()
                         NavRow(Icons.Outlined.FileUpload, "CSV import", "Map columns and review duplicates", onClick = onImportCsv)
+                    }
+                    GroupLabel("M-Pesa & statements")
+                    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                        if (onImportStatement != null) {
+                            NavRow(Icons.Outlined.FileUpload, "Import M-Pesa statement", "PDF or CSV from the M-Pesa app — fills in past months", onClick = onImportStatement)
+                            RowDivider()
+                        }
+                        NavRow(Icons.Outlined.ReceiptLong, "PDF statement", if (platform.exportPdf != null) "A month's statement to share or print" else "Available in the Android app") {
+                            if (platform.exportPdf != null) statementEditor = true
+                        }
+                    }
+                    if (onSample != null) {
+                        GroupLabel("Testing")
+                        SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                            NavRow(Icons.Outlined.Sparkle, if (data.sampleMode) "Exit sample data" else "Sample data", if (data.sampleMode) "Bring back your real ledger" else "Try every feature with a detailed sample balance", Orange, onClick = onSample)
+                        }
                     }
                     Text(
                         "Backups contain readable financial records unless protected. Keep them somewhere private.",
@@ -561,6 +603,8 @@ fun PlanningScreen(
             }
         }
     }
+    if (statementEditor)
+        StatementEditor(data, { statementEditor = false }) { doc -> platform.exportPdf?.invoke(doc) }
     when (editor) {
         "account",
         "reconcile" -> AccountEditor(data, entity, editor == "reconcile", { editor = null }, update)
@@ -707,6 +751,7 @@ private fun SmsPage(
     platform: PlatformServices,
     onMessage: (String) -> Unit,
     act: (suspend () -> Unit) -> Unit,
+    onImportStatement: (() -> Unit)? = null,
 ) {
     var pasted by rememberSaveable { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
@@ -802,6 +847,18 @@ private fun SmsPage(
             icon = Icons.Outlined.Search,
         )
     }
+    data.lastSmsScan?.let { ScanSummaryCard(it) }
+    if (onImportStatement != null)
+        SurfaceCard(onClick = onImportStatement) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                IconBadge(Icons.Outlined.FileUpload, Lime)
+                Column(Modifier.weight(1f)) {
+                    Text("Import an M-Pesa statement", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Fill in months before you turned this on. Get it in the M-Pesa app › Statements.", fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+                }
+                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Subtle)
+            }
+        }
     GroupLabel("Paste a message")
     SurfaceCard {
         OutlinedTextField(

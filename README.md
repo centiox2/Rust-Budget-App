@@ -16,6 +16,29 @@ Version 4 is a full redesign: a dark, card-based interface with a single accent 
 - **Balance check.** Accounts compares your M-Pesa balance with the balance in your latest M-Pesa message and fixes any difference in one tap.
 - **Recent payees** and last month's spending hints make entering transactions and budgets faster.
 
+### Planning and insights
+- **Month-end forecast** from bills due and your usual daily spending, with a warning on Home if you're heading short.
+- **Monthly report** (spent vs last month, biggest changes, fees, budgets kept, a tip) — offered at the start of each month.
+- **Spending calendar** heat map and **6/12-month trends** per category.
+- **Bill detection** suggests payees you pay every month as scheduled bills.
+- **Debts & loans**: money lent or borrowed (friends, chama, Sacco, bank) with repayments, due dates and alerts.
+- **Calculators**: loan payments (reducing or flat), "Can I afford it?" against budget and forecast, and split-the-bill.
+
+### Everyday use
+- **Smart search**: "kplc over 1k last 3 months", "fees november", "groceries this week".
+- **Notification quick-edit**: re-file a recorded M-Pesa payment or add a note right from the notification.
+- **Home-screen widget** with balance, today's safe spend and fees this month (hidden when balances are hidden or locked).
+- **Receipt photos** on transactions, stored encrypted on the phone (not included in backups).
+- **Light, dark or system theme**, and **Kiswahili**.
+- **Sample data mode**: More › Sample data swaps in four months of detailed sample activity; Exit restores your real ledger exactly.
+
+### Data tools
+- **M-Pesa statement import** (PDF — including password-protected — or CSV) fills in past months without duplicating SMS records.
+- **PDF statements** per month and account, for loan applications or records.
+- **Inbox scan report** explains what was recorded, skipped and why.
+- **Diagnostics**: a private, exportable error log with no amounts, names or messages.
+- Large ledgers (10,000+ records) stay fast thanks to a shared per-snapshot index.
+
 - Income, expenses, split categories, notes, cleared status, duplicate entries, templates, calculator, date shortcuts, and resumable drafts.
 - Cash, M-Pesa, bank, and savings accounts with opening balances, transfers, archive, and reconciliation.
 - M-Pesa fee estimates and actual overrides, with confirmed versus estimated costs by transaction type and amount band. Fees count once in spending; withdrawal principal remains a transfer. See [fee reference and limitations](docs/mpesa-fees.md).

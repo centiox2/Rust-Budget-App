@@ -1,5 +1,7 @@
 package com.centiox.verdant
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -332,11 +334,13 @@ fun HomeScreen(
                 .border(1.dp, Hairline, RoundedCornerShape(28.dp))
         ) {
             LiquidBackground(data.backgroundColor, data.animateBackground, Modifier.matchParentSize())
+            // The balance card is a dark "bank card" in both themes.
+            CompositionLocalProvider(LocalPalette provides DarkPalette, LocalContentColor provides DarkPalette.text) {
             Column(Modifier.fillMaxWidth().padding(22.dp)) {
                 Text("Total balance", fontSize = 13.sp, color = TextPrimary.copy(alpha = .78f))
                 Spacer(Modifier.height(4.dp))
                 BasicText(
-                    displayMoney(totals.balance, data.currency),
+                    displayMoney(animatedLong(totals.balance), data.currency),
                     style =
                         LocalTextStyle.current.copy(
                             fontSize = 36.sp,
@@ -355,7 +359,7 @@ fun HomeScreen(
                 val pendingFees = data.transactions.filter { it.fee?.confirmed == false }.sumOf { it.fee?.amount ?: 0L }
                 Text(
                     buildString {
-                        append(if (activeAccounts == 1) "1 account" else "$activeAccounts accounts")
+                        append(if (activeAccounts == 1) tr("1 account") else tr("$activeAccounts accounts"))
                         if (pendingFees > 0) append(" · includes ${displayMoney(pendingFees, data.currency)} estimated fees")
                     },
                     fontSize = 12.sp,
@@ -377,6 +381,7 @@ fun HomeScreen(
                     color = TextPrimary.copy(alpha = .78f),
                 )
             }
+            }
         }
 
         // Quick actions
@@ -387,7 +392,7 @@ fun HomeScreen(
             val canTransfer = data.accounts.count { !it.archived } > 1
             QuickAction(Icons.Outlined.NorthEast, "Expense", "Add transaction", ExpenseRed, Modifier.weight(1f)) { onAdd("expense") }
             QuickAction(Icons.Outlined.SouthWest, "Income", "Add income", IncomeGreen, Modifier.weight(1f)) { onAdd("income") }
-            QuickAction(Icons.Outlined.SwapHoriz, "Transfer", "Transfer between accounts", Color(0xFF8FB4E8), Modifier.weight(1f)) {
+            QuickAction(Icons.Outlined.SwapHoriz, "Transfer", "Transfer between accounts", TransferBlue, Modifier.weight(1f)) {
                 if (canTransfer) onAdd("transfer") else onTools("Accounts")
             }
             QuickAction(Icons.Outlined.ReceiptLong, "Budget", "Set a budget", Lime, Modifier.weight(1f), onBudget)
@@ -402,12 +407,13 @@ fun HomeScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         IconBadge(Icons.Outlined.Tag, Lime, 44.dp, 22.dp)
                         Column(Modifier.weight(1f)) {
+                            val payees = review.map { it.title.lowercase() }.distinct().size
                             Text(
-                                "${review.size} M-Pesa payment${if (review.size == 1) "" else "s"} to categorise",
+                                if (payees == 1) "1 payee to categorise" else "$payees payees to categorise",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            Text("One tap each — Verdant remembers the payee next time.", fontSize = 12.sp, color = Muted)
+                            Text("${review.size} M-Pesa payment${if (review.size == 1) "" else "s"} · one tap each, remembered next time.", fontSize = 12.sp, color = Muted)
                         }
                         Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), Subtle)
                     }
@@ -423,6 +429,18 @@ fun HomeScreen(
                         Text("Set up", fontSize = 13.sp, color = Lime, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            val forecast = remember(data) { data.forecast() }
+            if (forecast.endBalance < 0)
+                SurfaceCard(Modifier.reveal(2).testTag("home-forecast"), onClick = { onPage(Page.Analytics) }, color = ExpenseRed.copy(alpha = .08f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IconBadge(Icons.Outlined.Info, ExpenseRed, 44.dp, 22.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text("Heading ${displayMoney(-forecast.endBalance, data.currency)} short", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("At your usual pace with bills due, money runs out before ${friendlyDate(forecast.monthEnd)}.", fontSize = 12.sp, color = Muted, lineHeight = 17.sp)
+                        }
+                    }
+                }
+            if (today().day <= 7) ReportTeaser(data, { onTools("Report") }, Modifier.reveal(2))
             Box(Modifier.reveal(2)) { BudgetSnapshot(data, { onPage(Page.Budgets) }, onBudget) }
             Box(Modifier.reveal(3)) { UpcomingCard(data, onTools, onPay) }
             Column(Modifier.reveal(4).fillMaxWidth().testTag("home-transactions")) {
@@ -475,12 +493,18 @@ private fun QuickAction(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val haptic = LocalHaptic.current
     Column(
         modifier
+            .pressScale(interaction)
             .clip(RoundedCornerShape(18.dp))
             .background(Card)
             .border(1.dp, Hairline, RoundedCornerShape(18.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interaction, LocalIndication.current, role = Role.Button) {
+                haptic()
+                onClick()
+            }
             .semantics(mergeDescendants = true) { contentDescription = description }
             .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -490,7 +514,7 @@ private fun QuickAction(
             Icon(icon, null, Modifier.size(19.dp), tint)
         }
         BasicText(
-            label,
+            tr(label),
             Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             style = LocalTextStyle.current.copy(color = TextPrimary, textAlign = TextAlign.Center),
             maxLines = 1,
@@ -676,10 +700,12 @@ fun TransactionsScreen(
     LaunchedEffect(data.transactions) {
         selected = ArrayList(selected.filter { id -> data.transactions.any { it.id == id } })
     }
+    val smart = remember(query, data.categorySettings, data.currency) { data.parseSmartQuery(query) }
     val rows =
         remember(data.transactions, signature) {
             val base =
-                filteredTransactions(data, if (dateRange) "" else month, query, filter, category).filter {
+                filteredTransactions(data, if (dateRange || smart.hasDates) "" else month, "", filter, category).filter {
+                    it.matches(smart, data) &&
                     (account.isEmpty() || it.accountId == account || it.targetAccountId == account) &&
                         (appliedFrom.isEmpty() || it.date >= appliedFrom) &&
                         (appliedTo.isEmpty() || it.date <= appliedTo) &&
@@ -718,8 +744,8 @@ fun TransactionsScreen(
                 Spacer(Modifier.width(4.dp))
                 RoundAction(Icons.Outlined.Add, "New transaction", onAdd, tint = OnAccent, container = Lime)
             }
-            if (!dateRange) MonthBar(month, onMonth)
-            else
+            if (!dateRange && !smart.hasDates) MonthBar(month, onMonth)
+            else if (dateRange)
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                     Pill(
                         "${appliedFrom.ifEmpty { "Start" }.let { if (validDate(it)) friendlyDate(it) else it }} – ${appliedTo.ifEmpty { "Today" }.let { if (validDate(it)) friendlyDate(it) else it }}",
@@ -736,7 +762,7 @@ fun TransactionsScreen(
                 OutlinedTextField(
                     query,
                     { onQueryChange(it.take(200)) },
-                    placeholder = { Text("Search transactions", fontSize = 14.sp) },
+                    placeholder = { Text("Search or try “kplc over 1k”", fontSize = 14.sp, maxLines = 1) },
                     leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), Muted) },
                     trailingIcon = {
                         if (query.isNotEmpty())
@@ -756,6 +782,16 @@ fun TransactionsScreen(
                     size = 50.dp,
                     badge = advancedCount,
                 )
+            }
+            AnimatedVisibility(smart.chips.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 2.dp).testTag("smart-chips"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Sparkle, null, Modifier.size(14.dp), Lime)
+                    smart.chips.forEach { Pill(it, Lime) }
+                }
             }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -1100,7 +1136,7 @@ fun BudgetsScreen(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Spent", fontSize = 12.sp, color = Muted)
-                        AmountText(displayMoney(spent, data.currency), Modifier.fillMaxWidth(), fontSize = 26.sp)
+                        AmountText(displayMoney(animatedLong(spent), data.currency), Modifier.fillMaxWidth(), fontSize = 26.sp)
                         Text("of ${displayMoney(total, data.currency)} planned", fontSize = 13.sp, color = Muted)
                     }
                 }
@@ -1224,12 +1260,12 @@ fun AnalyticsScreen(
     onCategory: (String) -> Unit,
     onFees: () -> Unit = {},
     onMonth: (String) -> Unit = {},
+    onTools: (String) -> Unit = {},
 ) {
     val totals = totals(data, month)
     val previous = totals(data, shiftMonth(month, -1))
-    val expenses =
-        data.transactions.filter { (it.type == "expense" || (it.fee?.amount ?: 0) > 0) && it.date.startsWith(month) }
-    val daily = dailyValues(data.transactions, month)
+    val expenses = data.index.month(month).filter { it.type == "expense" || (it.fee?.amount ?: 0) > 0 }
+    val daily = dailyValues(data.index.month(month), month)
     val isCurrent = month == currentMonth()
     val elapsed = if (isCurrent) today().day else daily.size
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("analytics-scroll")) {
@@ -1239,9 +1275,10 @@ fun AnalyticsScreen(
             Modifier.padding(horizontal = 16.dp).padding(top = 12.dp, bottom = ScreenBottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (today().day <= 10 && isCurrent) ReportTeaser(data, { onTools("Report") }, Modifier.reveal(0))
             SurfaceCard(Modifier.reveal(0)) {
                 Text("Spending Overview", fontSize = 13.sp, color = Muted)
-                AmountText(displayMoney(totals.spent, data.currency), Modifier.fillMaxWidth().testTag("analytics-total"), fontSize = 30.sp)
+                AmountText(displayMoney(animatedLong(totals.spent), data.currency), Modifier.fillMaxWidth().testTag("analytics-total"), fontSize = 30.sp)
                 if (previous.spent > 0) {
                     val change = ((totals.spent - previous.spent) * 100.0 / previous.spent).roundToInt()
                     Spacer(Modifier.height(6.dp))
@@ -1279,6 +1316,7 @@ fun AnalyticsScreen(
                 }
             }
 
+            if (isCurrent) ForecastCard(data, Modifier.reveal(1)) { onTools("Payments") }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val net = totals.income - totals.spent
                 StatTile("Income", displayMoney(totals.income, data.currency), Modifier.weight(1f), Icons.Outlined.SouthWest, IncomeGreen)
@@ -1353,7 +1391,9 @@ fun AnalyticsScreen(
                 }
             }
 
-            val feeRows = data.transactions.filter { it.date.startsWith(month) && it.fee != null }
+            SpendingCalendar(data, month, onEdit)
+            TrendsCard(data, month)
+            val feeRows = data.index.month(month).filter { it.fee != null }
             if (feeRows.isNotEmpty() || data.currency == "KES")
                 SurfaceCard(onClick = onFees) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1415,6 +1455,12 @@ fun MoreScreen(data: BudgetData, onOpen: (String) -> Unit, showWidget: Boolean =
                 RowDivider()
                 NavRow(Icons.Outlined.Target, "Savings goals", if (data.goals.isEmpty()) "Save towards something" else "${data.goals.size} goals") { onOpen("Goals") }
                 RowDivider()
+                NavRow(
+                    Icons.Outlined.Bank,
+                    "Debts & loans",
+                    data.debtSummary().let { s -> if (data.debts.isEmpty()) "Money lent or borrowed" else "${tr("Owed to you")} ${displayMoney(s.owedToMe, data.currency)} · ${tr("you owe")} ${displayMoney(s.iOwe, data.currency)}" },
+                ) { onOpen("Debts") }
+                RowDivider()
                 NavRow(Icons.Outlined.Tag, "Categories", "Rename, reorder, archive") { onOpen("Categories") }
             }
             GroupLabel("Insights")
@@ -1423,10 +1469,20 @@ fun MoreScreen(data: BudgetData, onOpen: (String) -> Unit, showWidget: Boolean =
                 NavRow(Icons.Outlined.NotificationsNone, "Alerts", if (alerts == 0) "All clear" else "$alerts need attention") { onOpen("Alerts") }
                 RowDivider()
                 NavRow(Icons.Outlined.ReceiptLong, "Transaction fees", "M-Pesa and other fees by type") { onOpen("Fees") }
+                RowDivider()
+                NavRow(Icons.Outlined.Sparkle, "Monthly report", "${monthLabel(shiftMonth(currentMonth(), -1))} in review") { onOpen("Report") }
+                RowDivider()
+                NavRow(Icons.Outlined.Calculate, "Calculators", "Loans, can I afford it?, split a bill") { onOpen("Calculators") }
             }
             GroupLabel("Preferences")
             SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
-                NavRow(Icons.Outlined.Palette, "Appearance", "Accent color and background") { onOpen("Appearance") }
+                NavRow(
+                    Icons.Outlined.Palette,
+                    "Appearance",
+                    when (data.theme) { "light" -> "Light"; "system" -> "Follows your phone"; else -> "Dark" } + " · accent color",
+                ) { onOpen("Appearance") }
+                RowDivider()
+                NavRow(Icons.Outlined.Note, "Language · Lugha", if (data.language == "sw") "Kiswahili" else "English") { onOpen("Language") }
                 RowDivider()
                 NavRow(
                     Icons.Outlined.CalendarMonth,
@@ -1455,6 +1511,15 @@ fun MoreScreen(data: BudgetData, onOpen: (String) -> Unit, showWidget: Boolean =
                 NavRow(Icons.Outlined.Bookmark, "Templates", if (data.templates.isEmpty()) "Reuse common transactions" else "${data.templates.size} saved") { onOpen("Templates") }
                 RowDivider()
                 NavRow(Icons.Outlined.History, "Recently deleted", if (data.deleted.isEmpty()) "Nothing deleted" else "${data.deleted.size} recoverable") { onOpen("Deleted") }
+                RowDivider()
+                NavRow(
+                    Icons.Outlined.Sparkle,
+                    if (data.sampleMode) "Exit sample data" else "Sample data",
+                    if (data.sampleMode) "Bring back your real ledger" else "Swap in a detailed sample balance to test with",
+                    Orange,
+                ) { onOpen("Sample") }
+                RowDivider()
+                NavRow(Icons.Outlined.Info, "Diagnostics", "Error log you can export") { onOpen("Diagnostics") }
             }
             SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
                 NavRow(Icons.Outlined.DeleteOutline, "Reset all data", "Erase this ledger from the device", ExpenseRed, ExpenseRed) { onOpen("Reset") }

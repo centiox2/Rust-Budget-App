@@ -26,7 +26,7 @@ val backgroundPresets =
     listOf(
         "Forest" to DEFAULT_BACKGROUND,
         "Ocean" to "#268CBA",
-        "Amethyst" to "#9863CE",
+        "Violet" to "#9863CE",
         "Ember" to "#D17A43",
         "Rose" to "#BE5D84",
         "Teal" to "#329F91",
@@ -157,7 +157,7 @@ fun AppearancePanel(data: BudgetData, busy: Boolean, onChange: (String, Boolean)
                 data.animateBackground,
                 Modifier.matchParentSize(),
             )
-            Text("Balance card preview", Modifier.align(Alignment.Center), fontSize = 12.sp)
+            Text("Balance card preview", Modifier.align(Alignment.Center), fontSize = 12.sp, color = Color.White)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).clip(CircleShape).background(backgroundColor(data.backgroundColor)))

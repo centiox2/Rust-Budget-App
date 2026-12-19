@@ -68,6 +68,8 @@ data class Entry(
     val cleared: Boolean = false,
     val note: String = "",
     val fee: TransactionFee? = null,
+    /** Ids of receipt photos stored privately on the device (not included in backups). */
+    val attachments: List<String> = emptyList(),
 )
 
 @Serializable
@@ -113,6 +115,16 @@ data class BudgetData(
     /** Latest M-Pesa balance stated in a confirmation SMS, and the day it was reported. */
     val mpesaReported: Long? = null,
     val mpesaReportedOn: String? = null,
+    val debts: List<Debt> = emptyList(),
+    /** "dark", "light" or "system". */
+    val theme: String = "dark",
+    /** "en" or "sw". */
+    val language: String = "en",
+    val lastSmsScan: ScanSummary? = null,
+    /** Payees whose bill suggestion the user dismissed. */
+    val dismissedBills: List<String> = emptyList(),
+    /** True while a sample ledger is shown and the real one is set aside. */
+    val sampleMode: Boolean = false,
 )
 
 data class Totals(
@@ -220,12 +232,12 @@ fun validate(data: BudgetData): BudgetData {
 }
 
 fun totals(data: BudgetData, month: String): Totals {
-    val rows = data.transactions.filter { it.date.startsWith(month) }
+    val rows = data.index.month(month)
     return Totals(
         rows.filter { it.type == "income" }.sumOf { it.amount },
         rows.filter { it.type == "expense" }.sumOf { it.amount } +
             rows.sumOf { it.fee?.amount ?: 0 },
-        data.accounts.sumOf { data.accountBalance(it.id) },
+        data.accounts.sumOf { data.index.balances[it.id] ?: 0L },
         data.allCategories().associateWith { c -> rows.sumOf { it.spentIn(c) } },
     )
 }
@@ -237,7 +249,7 @@ fun filteredTransactions(
     type: String = "all",
     category: String? = null,
 ): List<Entry> =
-    data.transactions
+    (if (month.length == 7) data.index.month(month) else data.index.sorted)
         .asReversed()
         .filter {
             it.date.startsWith(month) &&
@@ -248,7 +260,6 @@ fun filteredTransactions(
                 "${it.title} ${it.category} ${it.note} ${it.splits.joinToString { split -> split.category }}"
                     .contains(query.trim(), true)
         }
-        .sortedByDescending { it.date }
 
 fun BudgetData.withPreviousMonthLimits(month: String): BudgetData {
     require(budgets[month].isNullOrEmpty()) { "This month already has budget limits." }
@@ -311,9 +322,11 @@ interface BudgetStorage {
     suspend fun read(): String?
 
     suspend fun write(json: String)
+
+    suspend fun delete() {}
 }
 
-class BudgetRepository(private val storage: BudgetStorage) {
+class BudgetRepository(private val storage: BudgetStorage, private val stash: BudgetStorage? = null) {
     private val mutex = Mutex()
     private var initialized = false
     private val mutableData = MutableStateFlow(BudgetData())
@@ -370,10 +383,41 @@ class BudgetRepository(private val storage: BudgetStorage) {
     suspend fun restore(raw: String) {
         val imported = withContext(Dispatchers.Default) { decodeBackup(raw) }
         // A recovery restore must also work when the existing file cannot be decrypted.
-        mutex.withLock { commit(imported.copy(appLock = false)) }
+        mutex.withLock {
+            commit(imported.copy(appLock = false, sampleMode = false))
+            stash?.delete()
+        }
     }
 
-    suspend fun reset() = mutex.withLock { commit(BudgetData()) }
+    suspend fun reset() =
+        mutex.withLock {
+            commit(BudgetData())
+            stash?.delete()
+        }
+
+    val supportsSampleMode: Boolean
+        get() = stash != null
+
+    /** Sets the real ledger aside and loads a detailed sample built from it. */
+    suspend fun enterSample(build: (BudgetData) -> BudgetData) =
+        mutex.withLock {
+            val store = requireNotNull(stash) { "Sample mode isn't available here." }
+            if (!initialized) readCurrent()
+            val real = mutableData.value
+            require(!real.sampleMode) { "Sample data is already showing." }
+            store.write(withContext(Dispatchers.Default) { encodeBackup(real) })
+            commit(build(real).copy(sampleMode = true))
+        }
+
+    /** Brings back the real ledger exactly as it was before sample mode. */
+    suspend fun exitSample() =
+        mutex.withLock {
+            val store = requireNotNull(stash) { "Sample mode isn't available here." }
+            val raw = store.read() ?: error("Your saved ledger could not be found. Restore a backup if needed.")
+            val real = withContext(Dispatchers.Default) { decodeBackup(raw) }
+            commit(real.copy(sampleMode = false))
+            store.delete()
+        }
 }
 
 fun sampleData(name: String, currency: String): BudgetData {

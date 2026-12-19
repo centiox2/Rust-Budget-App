@@ -127,6 +127,48 @@ class MainActivity : FragmentActivity() {
     private val model by viewModels<BudgetViewModel>()
     private var quickAdd by mutableStateOf<String?>(null)
     private var tools by mutableStateOf<String?>(null)
+    private var editEntry by mutableStateOf<String?>(null)
+    private var barsDark: Boolean? = null
+    private val receipts by lazy { ReceiptStore(application) }
+
+    private fun applySystemBars(data: BudgetData) {
+        val dark =
+            when (data.theme) {
+                "light" -> false
+                "system" ->
+                    (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                        android.content.res.Configuration.UI_MODE_NIGHT_YES
+                else -> true
+            }
+        if (barsDark == dark) return
+        barsDark = dark
+        enableEdgeToEdge(
+            statusBarStyle =
+                if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle =
+                if (dark) SystemBarStyle.dark(android.graphics.Color.BLACK)
+                else SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.WHITE),
+        )
+    }
+
+    /** Asks for an M-Pesa statement PDF password with a plain system dialog. */
+    private fun askPassword(retry: Boolean, done: (String?) -> Unit) {
+        val field =
+            android.widget.EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                hint = "Statement password"
+            }
+        val padding = (20 * resources.displayMetrics.density).toInt()
+        android.app.AlertDialog.Builder(this)
+            .setTitle(if (retry) "Wrong password — try again" else "Statement password")
+            .setMessage("Safaricom sends the password for your M-Pesa statement by SMS.")
+            .setView(android.widget.FrameLayout(this).apply { setPadding(padding, 0, padding, 0); addView(field) })
+            .setPositiveButton("Open") { _, _ -> done(field.text.toString()) }
+            .setNegativeButton("Cancel") { _, _ -> done(null) }
+            .setOnCancelListener { done(null) }
+            .show()
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -136,6 +178,7 @@ class MainActivity : FragmentActivity() {
 
     private fun readShortcuts(intent: Intent) {
         quickAdd = intent.getStringExtra("quickAdd")?.takeIf { it in listOf("income", "expense") }
+        editEntry = intent.getStringExtra("editEntry")?.takeIf { it.length <= 80 }
         tools =
             intent.getStringExtra("openTools")?.takeIf {
                 it in
@@ -217,6 +260,75 @@ class MainActivity : FragmentActivity() {
                 }
             val permission =
                 rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            val scope = rememberCoroutineScope()
+            var photoCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+            val photo =
+                rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    val done = photoCallback
+                    photoCallback = null
+                    if (uri == null) done?.invoke(null)
+                    else
+                        scope.launch {
+                            val id =
+                                try {
+                                    receipts.save(uri)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    ErrorLog.record("receipt photo", e)
+                                    Toast.makeText(this@MainActivity, "Could not add that photo.", Toast.LENGTH_SHORT).show()
+                                    null
+                                }
+                            done?.invoke(id)
+                        }
+                }
+            var pendingPdf by remember { mutableStateOf<ByteArray?>(null) }
+            val pdfExport =
+                rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+                    val bytes = pendingPdf
+                    pendingPdf = null
+                    if (uri != null && bytes != null)
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Could not open destination.") }
+                                Toast.makeText(this@MainActivity, "Statement saved", Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) {
+                                ErrorLog.record("pdf export", e)
+                                Toast.makeText(this@MainActivity, "Could not save the statement.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                }
+            var statementCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+            fun readStatement(uri: android.net.Uri, password: String?, retry: Boolean) {
+                scope.launch {
+                    try {
+                        val text = StatementReader.read(application, uri, password)
+                        statementCallback?.invoke(text)
+                        statementCallback = null
+                    } catch (e: StatementReader.PasswordNeeded) {
+                        askPassword(retry = password != null) { entered ->
+                            if (entered == null) {
+                                statementCallback?.invoke(null)
+                                statementCallback = null
+                            } else readStatement(uri, entered, true)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ErrorLog.record("statement import", e)
+                        Toast.makeText(this@MainActivity, "Could not read that statement.", Toast.LENGTH_LONG).show()
+                        statementCallback?.invoke(null)
+                        statementCallback = null
+                    }
+                }
+            }
+            val statement =
+                rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri == null) {
+                        statementCallback?.invoke(null)
+                        statementCallback = null
+                    } else readStatement(uri, null, false)
+                }
             var smsCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
             val smsPermission =
                 rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -234,6 +346,7 @@ class MainActivity : FragmentActivity() {
                     supportsLock = true,
                     authenticate = ::authenticate,
                     update = { next ->
+                        applySystemBars(next)
                         ReminderWorker.schedule(applicationContext, next)
                         getSharedPreferences("verdant-native", MODE_PRIVATE)
                             .edit()
@@ -272,6 +385,28 @@ class MainActivity : FragmentActivity() {
                             )
                         }
                     },
+                    name = "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                    pickPhoto = { done ->
+                        photoCallback = done
+                        photo.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    loadPhoto = { id -> runCatching { receipts.load(id) }.getOrNull() },
+                    deletePhoto = { id -> receipts.delete(id) },
+                    exportPdf = { doc ->
+                        scope.launch {
+                            try {
+                                pendingPdf = withContext(Dispatchers.Default) { PdfStatement.render(doc) }
+                                pdfExport.launch(doc.fileName)
+                            } catch (e: Exception) {
+                                ErrorLog.record("pdf render", e)
+                                Toast.makeText(this@MainActivity, "Could not create the statement.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    importStatement = { done ->
+                        statementCallback = done
+                        statement.launch(arrayOf("application/pdf", "text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel", "application/octet-stream"))
+                    },
                     scanMpesaInbox = {
                         val added = MpesaSync.scanInbox(application)
                         if (added.isNotEmpty())
@@ -303,7 +438,7 @@ class MainActivity : FragmentActivity() {
                         onExport = { payload ->
                             model.stageExport(payload) {
                                 export.launch(
-                                    "verdant-${today()}.${if (payload.trimStart().startsWith('{')) "json" else "csv"}"
+                                    "verdant-${today()}.${if (payload.startsWith("Verdant diagnostics")) "txt" else if (payload.trimStart().startsWith('{')) "json" else "csv"}"
                                 )
                             }
                         },
@@ -331,6 +466,11 @@ class MainActivity : FragmentActivity() {
                         onRequestedToolsConsumed = {
                             tools = null
                             intent.removeExtra("openTools")
+                        },
+                        requestedEdit = editEntry,
+                        onRequestedEditConsumed = {
+                            editEntry = null
+                            intent.removeExtra("editEntry")
                         },
                     )
                 }
